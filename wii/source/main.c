@@ -16,11 +16,12 @@
 #include "ui.h"
 #include "saves.h"
 #include "artwork.h"
+#include "play.h"
 
 static const char *result_text(ws_install_result_t r)
 {
     switch (r) {
-    case INST_OK:              return "Installed! Ready in USB Loader GX.";
+    case INST_OK:              return "Installed! Choose Play in Manage installed.";
     case INST_NO_SPACE:        return "Not enough free space on target drive.";
     case INST_SERVER_ERROR:    return "Server is not responding.";
     case INST_PREPARE_FAILED:  return "Server failed to prepare the game.";
@@ -201,7 +202,11 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         free(items);
 
         int act = ui_installed_detail(&cur, cfg->desktop);
-        if (act == 1 && cur.id[0]) {
+        if (act == 6) {
+            ui_message("Starting %s...", cur.name);
+            ui_message("%s", play_installed(&cur, dev));
+            ui_wait_button();
+        } else if (act == 1 && cur.id[0]) {
             ui_message("Updating cover...");
             if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
                 ui_message("Cover updated for %s.", cur.id);

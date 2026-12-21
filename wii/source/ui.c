@@ -609,22 +609,19 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev)
 
 int ui_installed_detail(const ws_installed_t *item, bool desktop)
 {
-    const char *options[] = {"Update cover", desktop ? "Back up save" : "Download cheats",
+    const char *options[] = {"Play", "Update cover", desktop ? "Back up save" : "Download cheats",
                              "Restore save", "Delete from drive"};
-    int actions[] = {1, desktop ? 4 : 2, 5, 3};
-    int count = 4;
-    if (!desktop) {
-        options[2] = options[3];
-        actions[2] = 3;
-        count = 3;
-    }
+    int actions[] = {6, 1, desktop ? 4 : 2, 5, 3};
+    int count = desktop ? 5 : 4;
     if (!item->id[0]) {
-        options[0] = "Back";
-        actions[0] = 0;
-        options[1] = options[3];
-        actions[1] = 3;
+        if (strcmp(item->platform, "app")) {
+            options[0] = "Back";
+            actions[0] = 0;
+        }
         count = 2;
     }
+    options[count - 1] = "Delete from drive";
+    actions[count - 1] = 3;
     int k = menu(item->name, NULL, options, count, 0, true);
     if (k < 0)
         return 0;

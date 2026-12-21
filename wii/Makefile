@@ -36,7 +36,7 @@ BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 
 export LD       := $(CC)
 export OFILES_BIN     := $(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CFILES:.c=.o)
+export OFILES_SOURCES := relocate.o $(CFILES:.c=.o)
 export OFILES   := $(OFILES_BIN) $(OFILES_SOURCES)
 export HFILES   := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 
