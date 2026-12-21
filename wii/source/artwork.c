@@ -10,7 +10,7 @@
 #define H 240
 static u16 pixels[SLOTS][W * H] ATTRIBUTE_ALIGN(32);
 static struct {
-    char id[7];
+    char id[32];
     unsigned last, retry;
     bool ready;
     GXTexObj tex;
@@ -21,7 +21,7 @@ static struct {
     lwp_t thread;
     mutex_t lock;
     bool initialized, busy, done;
-    char url[256], id[7];
+    char url[256], id[32];
     http_response_t result;
 } job;
 static u8 stack[32768] ATTRIBUTE_ALIGN(32);
@@ -94,7 +94,7 @@ GXTexObj *artwork(const char *server, const char *id)
             slot = i;
     }
     if (strcmp(cache[slot].id, id)) {
-        memcpy(cache[slot].id, id, 7);
+        snprintf(cache[slot].id, sizeof cache[slot].id, "%s", id);
         cache[slot].ready = false;
         cache[slot].retry = 0;
     }
@@ -102,8 +102,9 @@ GXTexObj *artwork(const char *server, const char *id)
     if (cache[slot].ready)
         return &cache[slot].tex;
     if (!job.busy && ticks >= cache[slot].retry) {
-        snprintf(job.url, sizeof job.url, "%s/api/v1/covers/%s.rgb", server, id);
-        memcpy(job.id, id, 7);
+        snprintf(job.url, sizeof job.url, strlen(id) == 6 ? "%s/api/v1/covers/%s.rgb"
+                                                         : "%s/api/v1/online/%s/art", server, id);
+        snprintf(job.id, sizeof job.id, "%s", id);
         job.done = false;
         job.busy = LWP_CreateThread(&job.thread, load, NULL, stack, sizeof stack, 65) == 0;
     }

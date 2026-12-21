@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -36,18 +37,22 @@ static void mkdir_parents(const char *file_path)
     }
 }
 
-static int fetch_page(const char *server, unsigned page, const char *query,
+static int fetch_page(const char *server, unsigned page, const ws_filters_t *filters, const char *query,
                    const char *category, ws_hb_catalog_t *out)
 {
     char q_enc[192] = "", c_enc[96] = "", url[512];
     if (query && query[0]) url_encode(query, q_enc, sizeof(q_enc));
     if (category && category[0]) url_encode(category, c_enc, sizeof(c_enc));
 
-    if (page)
-        snprintf(url, sizeof(url), "%s/api/v1/online?page=%u&q=%s", server, page, q_enc);
-    else
-        snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s",
-             server, q_enc, c_enc);
+    if (page) {
+        char initial[2] = {" 0ABCDEFGHIJKLMNOPQRSTUVWXYZ"[filters->initial], 0};
+        if (!filters->initial) initial[0] = 0;
+        snprintf(url, sizeof url, "%s/api/v1/online?page=%u&q=%s&initial=%s&genre=%s&year=%d&sort=%d&view=grid",
+                 server, page, q_enc, initial, filters->genre ? ws_genres[filters->genre] : "",
+                 filters->year, filters->sort);
+    } else {
+        snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s", server, q_enc, c_enc);
+    }
     memset(out, 0, sizeof(*out));
 
     http_response_t r;
@@ -65,6 +70,14 @@ static int fetch_page(const char *server, unsigned page, const char *query,
     http_response_free(&r);
     if (!root) return -1;
 
+    if (page) {
+        if (ws_json_get(root, "error")) { ws_json_free(root); return -1; }
+        out->loading = ws_json_u64(root, "loading", 0);
+        out->partial = ws_json_u64(root, "partial", 0);
+        out->total = ws_json_u64(root, "total", 0);
+        out->pages = ws_json_u64(root, "pages", 0);
+        if (!out->loading && !out->pages) { ws_json_free(root); return -3; }
+    }
     const ws_json_val_t *cats = ws_json_get(root, "categories");
     int ncats = ws_json_arr_len(cats);
     for (int i = 0; i < ncats && out->cat_count < WS_HB_MAX_CATS; i++) {
@@ -88,8 +101,12 @@ static int fetch_page(const char *server, unsigned page, const char *query,
             snprintf(a->name, sizeof(a->name), "%s", ws_json_str(item, "name", ""));
             snprintf(a->display_name, sizeof(a->display_name), "%s", ws_json_str(item, "display_name", a->name));
             snprintf(a->category, sizeof(a->category), "%s", ws_json_str(item, "category", "utilities"));
+            snprintf(a->year, sizeof a->year, "%s", ws_json_str(item, "year", ""));
             snprintf(a->author, sizeof(a->author), "%s", ws_json_str(item, "author", ""));
             snprintf(a->short_desc, sizeof(a->short_desc), "%s", ws_json_str(item, "short_desc", ""));
+            snprintf(a->icon,sizeof a->icon,"%s",ws_json_str(item,"icon",""));
+            snprintf(a->version,sizeof a->version,"%s",ws_json_str(item,"version",""));
+            a->installed_size=ws_json_u64(item,"installed_size",0);
             a->archive_size = ws_json_u64(item, "archive_size", 0);
         }
         out->count = n;
@@ -135,7 +152,7 @@ int homebrew_install(const char *server, const ws_homebrew_t *hb,
         const ws_json_val_t *f = ws_json_arr_get(files, i);
         const char *rel = ws_json_str(f, "path", "");
         uint64_t sz = ws_json_u64(f, "size", 0);
-        if (!rel[0] || strstr(rel, "..")) continue;
+        if (!rel[0] || strlen(rel)>320 || strstr(rel, "..") || strpbrk(rel,":\\") || *rel=='/') {rc=-1;break;}
 
         /* OSC zips typically contain apps/<slug>/...; if not, place under apps/<name>/ */
         char dest[512];
@@ -147,7 +164,21 @@ int homebrew_install(const char *server, const ws_homebrew_t *hb,
         mkdir_parents(dest);
         snprintf(url, sizeof(url), "%s/api/v1/homebrew/%s/file/%s",
                  server, hb->name, rel);
-        int dl = http_download(url, dest, 0, sz, cb, user);
+        const char *key=ws_json_str(f,"key",NULL);
+        if(key) snprintf(url,sizeof url,"%s/api/v1/homebrew/%s/file/%s",server,hb->name,key);
+        char tmp[528],old[528];
+        snprintf(tmp,sizeof tmp,"%s.ws-part",dest);
+        snprintf(old,sizeof old,"%s.ws-old",dest);
+        int dl = http_download(url, tmp, 0, sz, cb, user);
+        if(!dl){
+            struct stat st;
+            bool exists=stat(dest,&st)==0;
+            if(stat(tmp,&st)!=0||(uint64_t)st.st_size!=sz)dl=-1;
+            else if(exists&&rename(dest,old)!=0)dl=-1;
+            else if(rename(tmp,dest)!=0){if(exists)rename(old,dest);dl=-1;}
+            else if(exists)remove(old);
+        }
+        if(dl)remove(tmp);
         if (dl != 0) { rc = dl; break; }
     }
 
@@ -158,10 +189,10 @@ int homebrew_install(const char *server, const ws_homebrew_t *hb,
 int homebrew_fetch(const char *server, const char *query,
                    const char *category, ws_hb_catalog_t *out)
 {
-    return fetch_page(server, 0, query, category, out);
+    return fetch_page(server, 0, NULL, query, category, out);
 }
 
-int online_fetch(const char *server, unsigned page, const char *query, ws_hb_catalog_t *out)
+int online_fetch(const char *server, unsigned page, const ws_filters_t *filters, ws_hb_catalog_t *out)
 {
-    return fetch_page(server, page, query, NULL, out);
+    return fetch_page(server, page, filters, filters->query, NULL, out);
 }

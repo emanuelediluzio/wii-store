@@ -23,7 +23,7 @@ int storage_init(ws_storage_t devs[DEV_COUNT])
         devs[i].name = names[i];
         devs[i].root = roots[i];
         devs[i].mounted = false;
-        devs[i].free_bytes = 0;
+        devs[i].total_bytes = devs[i].free_bytes = 0;
         /* Give a slow USB drive time to spin up when it is the only drive. */
         int attempts = i == DEV_USB && !n ? 10 : 1;
         for (int attempt = 0; attempt < attempts; ++attempt) {
@@ -42,8 +42,12 @@ int storage_init(ws_storage_t devs[DEV_COUNT])
 void storage_refresh_free(ws_storage_t *dev)
 {
     struct statvfs s;
-    if (dev->mounted && statvfs(dev->root, &s) == 0)
-        dev->free_bytes = (uint64_t)s.f_bsize * s.f_bfree;
+    dev->total_bytes = dev->free_bytes = 0;
+    if (dev->mounted && statvfs(dev->root, &s) == 0) {
+        uint64_t unit=s.f_frsize?s.f_frsize:s.f_bsize;
+        dev->free_bytes = unit * s.f_bavail;
+        dev->total_bytes = unit * s.f_blocks;
+    }
 }
 
 void storage_shutdown(void)
@@ -65,7 +69,7 @@ void storage_sanitize(const char *in, char *out, int out_len)
     if (j == 0) snprintf(out, out_len, "Game");
 }
 
-int storage_game_dir(const ws_storage_t *dev, const char *title,
+int storage_game_path(const ws_storage_t *dev, const char *title,
                      const char *game_id, const char *platform,
                      char *out, int out_len)
 {
@@ -75,9 +79,17 @@ int storage_game_dir(const ws_storage_t *dev, const char *title,
     bool is_gc = (platform && strcmp(platform, "gamecube") == 0);
     char base[48];
     snprintf(base, sizeof(base), "%s%s", dev->root, is_gc ? "games" : "wbfs");
-    mkdir(base, 0777);
+    return snprintf(out, out_len, "%s/%s [%s]", base, safe, game_id) >= out_len ? -1 : 0;
+}
 
-    snprintf(out, out_len, "%s/%s [%s]", base, safe, game_id);
+int storage_game_dir(const ws_storage_t *dev,const char *title,const char *game_id,
+                     const char *platform,char *out,int out_len)
+{
+    if(storage_game_path(dev,title,game_id,platform,out,out_len)) return -1;
+    char *slash=strrchr(out,'/');
+    *slash=0;
+    mkdir(out,0777);
+    *slash='/';
     if (mkdir(out, 0777) != 0) {
         struct stat st;
         if (stat(out, &st) != 0 || !S_ISDIR(st.st_mode)) return -1;

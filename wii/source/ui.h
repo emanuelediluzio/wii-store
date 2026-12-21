@@ -12,6 +12,7 @@ typedef enum {
     BTN_A, BTN_B, BTN_HOME, BTN_PLUS, BTN_MINUS, BTN_1, BTN_2
 } ws_button_t;
 
+bool ui_space(const ws_storage_t *,uint64_t,uint64_t,uint64_t);
 void        ui_init(void);
 ws_button_t ui_wait_button(void);       /* blocks until a button is pressed */
 ws_button_t ui_poll_button(void);       /* non-blocking */
@@ -46,12 +47,14 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed,
 
 /* Homebrew browser (same negative return codes as ui_game_list). */
 int  ui_hb_list(const ws_hb_catalog_t *cat, int selected,
-                const ws_storage_t *dev, const char *query, const char *cat_filter);
-bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev);
+                const ws_storage_t *dev, const char *query, const char *cat_filter,const char *server);
+bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev,const char *server);
 
 /* Progress callback for http_download (B = cancel). */
 int  ui_progress(uint64_t done, uint64_t total, void *user);
 
-int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, unsigned page);
-bool ui_online_confirm(const char *title, const ws_storage_t *dev);
+int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, int page,
+                   const char *server, const ws_filters_t *filters);
+bool ui_online_confirm(const ws_homebrew_t *game, const ws_storage_t *dev, const char *server);
+bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev);
 #endif

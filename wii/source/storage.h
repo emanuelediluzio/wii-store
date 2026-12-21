@@ -11,7 +11,7 @@ typedef struct {
     const char *name;       /* "sd" / "usb" */
     const char *root;       /* "sd:/" / "usb:/" */
     bool        mounted;
-    uint64_t    free_bytes;
+    uint64_t    total_bytes, free_bytes;
 } ws_storage_t;
 
 /* Monta SD e USB (FAT32). Ritorna quante periferiche sono montate. */
@@ -20,6 +20,7 @@ void storage_refresh_free(ws_storage_t *dev);
 void storage_shutdown(void);
 
 /* Target folder: "<root>wbfs/<Title> [ID]" (Wii) or "<root>games/<Title> [ID]" (GC). */
+int storage_game_path(const ws_storage_t *,const char *,const char *,const char *,char *,int);
 int  storage_game_dir(const ws_storage_t *dev, const char *title,
                       const char *game_id, const char *platform,
                       char *out, int out_len);

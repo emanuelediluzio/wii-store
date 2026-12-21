@@ -7,12 +7,14 @@
 #define WS_HB_MAX_CATS 16
 
 typedef struct {
-    char     name[32];
+    char     name[80];
     char     display_name[64];
     char     category[32];
+    char     year[8];
     char     author[32];
     char     short_desc[128];
-    uint64_t archive_size;
+    uint64_t archive_size, installed_size;
+    char icon[32], version[32];
 } ws_homebrew_t;
 
 typedef struct {
@@ -20,9 +22,16 @@ typedef struct {
     int            count;
     char           categories[WS_HB_MAX_CATS][32];
     int            cat_count;
+    int total, pages, loading, partial;
 } ws_hb_catalog_t;
 
-int online_fetch(const char *server, unsigned page, const char *query, ws_hb_catalog_t *out);
+typedef struct {
+    char query[64];
+    int initial, genre, year, sort;
+} ws_filters_t;
+extern const char *ws_genres[];
+extern const char *ws_sorts[];
+int online_fetch(const char *server, unsigned page, const ws_filters_t *filters, ws_hb_catalog_t *out);
 int  homebrew_fetch(const char *server, const char *query,
                     const char *category, ws_hb_catalog_t *out);
 void homebrew_free(ws_hb_catalog_t *c);

@@ -14,9 +14,9 @@ static uint64_t file_size(const char *path)
     return stat(path, &st) == 0 ? (uint64_t)st.st_size : 0;
 }
 
-ws_install_result_t install_game(const char *server, ws_game_t *g,
+static ws_install_result_t transfer(const char *server, ws_game_t *g,
                                  ws_storage_t *dev,
-                                 http_progress_cb cb, void *user)
+                                 http_progress_cb cb, void *user, bool manual)
 {
     for (int i = 0; i < 6; i++)
         if (!isalnum((unsigned char)g->id[i])) return INST_SERVER_ERROR;
@@ -38,9 +38,9 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
     bool gc = !strcmp(g->platform, "gamecube");
     if (gc && g->part_count != 1) return INST_PREPARE_FAILED;
     char dir[256];
-    if (storage_game_dir(dev, g->title, g->id, g->platform, dir, sizeof(dir)) != 0)
+    if (storage_game_path(dev, g->title, g->id, g->platform, dir, sizeof(dir)) != 0)
         return INST_DOWNLOAD_FAILED;
-    uint64_t need = 0;
+    uint64_t need = 0,total=0;
     for (int i = 0; i < g->part_count; i++) {
         const ws_part_t *part = &g->parts[i];
         char expected[24], path[320];
@@ -49,6 +49,7 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
         else snprintf(expected, sizeof(expected), "%s.wbf%d", g->id, i);
         if (strcmp(part->name, expected) || !part->size || part->size > UINT32_MAX)
             return INST_PREPARE_FAILED;
+        total+=part->size;
         snprintf(path, sizeof(path), "%s/%s", dir, expected);
         if (file_size(path) == part->size) continue;
         strcat(path, ".part");
@@ -56,7 +57,9 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
         need += have <= part->size ? part->size - have : part->size;
     }
     storage_refresh_free(dev);
+    if (manual && !ui_space(dev, total, need, SPACE_MARGIN)) return INST_CANCELLED;
     if (need && dev->free_bytes < need + SPACE_MARGIN) return INST_NO_SPACE;
+    if (storage_game_dir(dev,g->title,g->id,g->platform,dir,sizeof dir)) return INST_DOWNLOAD_FAILED;
 
     /* 4. download: prima le parti .wbf1.., per ultima la .wbfs */
     for (int k = 0; k < g->part_count; k++) {
@@ -86,6 +89,17 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
     install_cover(server, dev, g->id, false);
     storage_refresh_free(dev);
     return INST_OK;
+}
+
+ws_install_result_t install_game(const char *server,ws_game_t *g,ws_storage_t *dev,http_progress_cb cb,void *user)
+{
+    return transfer(server,g,dev,cb,user,false);
+}
+ws_install_result_t install_interactive(const char *server,ws_game_t *g,ws_storage_t *dev)
+{
+    ws_install_result_t result=transfer(server,g,dev,ui_progress,NULL,true);
+    storage_refresh_free(dev);
+    return result;
 }
 
 int install_cover(const char *server, const ws_storage_t *dev,
