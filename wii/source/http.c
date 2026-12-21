@@ -201,6 +201,11 @@ int http_post(const char *url, const char *body, http_response_t *out)
     return http_request("POST", url, body ? body : "", out);
 }
 
+int http_delete(const char *url, http_response_t *out)
+{
+    return http_request("DELETE", url, NULL, out);
+}
+
 void http_response_free(http_response_t *r)
 {
     free(r->body);

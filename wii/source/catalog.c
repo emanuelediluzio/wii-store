@@ -134,6 +134,55 @@ int catalog_prepare(const char *server, ws_game_t *g)
     return ok ? 0 : -1;
 }
 
+int catalog_fetch_queue(const char *server, ws_catalog_t *out)
+{
+    char url[256];
+    snprintf(url, sizeof(url), "%s/api/v1/queue", server);
+    memset(out, 0, sizeof(*out));
+
+    http_response_t r;
+    if (http_get(url, &r) != 0 || r.status != 200) {
+        http_response_free(&r);
+        return -1;
+    }
+
+    ws_json_val_t *root = ws_json_parse(r.body);
+    http_response_free(&r);
+    if (!root) return -1;
+
+    const ws_json_val_t *arr = ws_json_get(root, "queue");
+    int n = ws_json_arr_len(arr);
+    if (n > 0) {
+        out->games = calloc((size_t)n, sizeof(ws_game_t));
+        if (!out->games) { ws_json_free(root); return -1; }
+        for (int i = 0; i < n; i++) {
+            const ws_json_val_t *item = ws_json_arr_get(arr, i);
+            ws_game_t *g = &out->games[i];
+            snprintf(g->id, sizeof(g->id), "%s", ws_json_str(item, "id", ""));
+            snprintf(g->title, sizeof(g->title), "%s", ws_json_str(item, "title", g->id));
+            snprintf(g->platform, sizeof(g->platform), "%s", ws_json_str(item, "platform", "wii"));
+            snprintf(g->region, sizeof(g->region), "%s", ws_json_str(item, "region", "?"));
+            snprintf(g->category, sizeof(g->category), "%s", ws_json_str(item, "category", "WII"));
+            g->size = ws_json_u64(item, "size", 0);
+            g->state = parse_state(ws_json_str(item, "state", "not_prepared"));
+        }
+        out->count = n;
+    }
+    ws_json_free(root);
+    return 0;
+}
+
+int catalog_dequeue(const char *server, const char *game_id)
+{
+    char url[256];
+    snprintf(url, sizeof(url), "%s/api/v1/queue/%s", server, game_id);
+    http_response_t r;
+    int rc = http_delete(url, &r);
+    int ok = (rc == 0 && r.status == 200);
+    http_response_free(&r);
+    return ok ? 0 : -1;
+}
+
 void catalog_free(ws_catalog_t *c)
 {
     free(c->games);

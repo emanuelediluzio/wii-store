@@ -164,20 +164,21 @@ int ui_select_device(ws_storage_t devs[DEV_COUNT])
 int ui_select_mode(const ws_storage_t *dev)
 {
     int sel = 0;
-    const char *modes[3] = {
+    const char *modes[4] = {
         "Games Library (home server -> WBFS/ISO)",
+        "Remote Queue (sent from PC / Tailscale)",
         "Homebrew Apps (Open Shop Channel)",
         "Manage Installed (games, apps, covers, cheats)"
     };
     for (;;) {
         cls();
         printf("wii-store  -  target: %s\n\n", dev->name);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             printf(" %c %s\n", i == sel ? '>' : ' ', modes[i]);
         printf("\n A = open   B = change drive   HOME = exit\n");
         switch (ui_wait_button()) {
-        case BTN_UP:   sel = (sel + 2) % 3; break;
-        case BTN_DOWN: sel = (sel + 1) % 3; break;
+        case BTN_UP:   sel = (sel + 3) % 4; break;
+        case BTN_DOWN: sel = (sel + 1) % 4; break;
         case BTN_A:    return sel;
         case BTN_B:    return -2;
         case BTN_HOME: return -1;

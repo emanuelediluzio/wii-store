@@ -42,6 +42,10 @@ int  catalog_fetch_filtered(const char *server, const char *query,
 int  catalog_fetch_detail(const char *server, ws_game_t *g);
 /* POST /api/v1/games/<ID>/prepare */
 int  catalog_prepare(const char *server, ws_game_t *g);
+/* GET /api/v1/queue — fetches games queued from PC/remote */
+int  catalog_fetch_queue(const char *server, ws_catalog_t *out);
+/* DELETE /api/v1/queue/<ID> — removes game from queue after install */
+int  catalog_dequeue(const char *server, const char *game_id);
 void catalog_free(ws_catalog_t *c);
 
 #endif

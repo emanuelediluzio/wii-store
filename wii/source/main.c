@@ -134,6 +134,35 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
     homebrew_free(&hb);
 }
 
+static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    ws_catalog_t q;
+    ui_message("Checking remote queue on %s ...", cfg->server);
+    if (catalog_fetch_queue(cfg->server, &q) != 0) {
+        ui_message("Failed to fetch remote queue.");
+        ui_wait_button();
+        return;
+    }
+    if (q.count == 0) {
+        ui_message("Remote queue is empty.\nSend games from the PC app (LAN or Tailscale)!");
+        catalog_free(&q);
+        ui_wait_button();
+        return;
+    }
+    ui_message("Found %d queued game(s). Installing to %s...", q.count, dev->name);
+    for (int i = 0; i < q.count; i++) {
+        ws_game_t *g = &q.games[i];
+        ui_message("\n[%d/%d] %s (%s)", i + 1, q.count, g->title, g->id);
+        ws_install_result_t r = install_game(cfg->server, g, dev, ui_progress, NULL);
+        ui_message("\n%s", result_text(r));
+        if (r == INST_OK) catalog_dequeue(cfg->server, g->id);
+        if (r == INST_CANCELLED) break;
+    }
+    catalog_free(&q);
+    ui_message("\nDone. Press any button.");
+    ui_wait_button();
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
@@ -218,7 +247,8 @@ int main(void)
             if (mode == -2) break;
             if (mode < 0) goto out;
             if (mode == 0)      run_games(&cfg, dev);
-            else if (mode == 1) run_homebrew(&cfg, dev);
+            else if (mode == 1) run_queue(&cfg, dev);
+            else if (mode == 2) run_homebrew(&cfg, dev);
             else                run_installed(&cfg, dev);
         }
     }

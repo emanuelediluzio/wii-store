@@ -15,6 +15,10 @@ API (JSON, v1):
   POST /api/v1/games/<ID>/prepare
   GET  /api/v1/files/<ID>/<name>          (Range supported)
   POST /api/v1/rescan
+  POST /api/v1/upload?filename=<name>    upload backup from PC (optional &queue=1)
+  GET  /api/v1/queue                      list games queued for Wii install
+  POST /api/v1/queue/<ID>                 queue game for Wii (& starts prepare)
+  DELETE /api/v1/queue/<ID>               remove game from queue
   GET  /api/v1/homebrew[?q=&category=&refresh=1]
   GET  /api/v1/homebrew/<slug>/files
   GET  /api/v1/homebrew/<slug>/file/<relpath>
@@ -157,6 +161,59 @@ class Library:
         self.games: dict[str, dict] = {}
         self.jobs: dict[str, dict] = {}
         self.lock = threading.Lock()
+        self.queue_file = self.cache / "_queue.json"
+        self.queue: list[dict] = self._load_queue()
+
+    def _load_queue(self) -> list[dict]:
+        if self.queue_file.is_file():
+            try:
+                return json.loads(self.queue_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                pass
+        return []
+
+    def _save_queue(self) -> None:
+        try:
+            self.queue_file.write_text(json.dumps(self.queue, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def queue_add(self, game_id: str, device: str = "usb") -> dict:
+        if game_id not in self.games:
+            raise KeyError("not found")
+        self.prepare(game_id)
+        with self.lock:
+            for q in self.queue:
+                if q["id"] == game_id:
+                    q["device"] = device
+                    self._save_queue()
+                    return q
+            entry = {"id": game_id, "device": device, "added_at": int(time.time())}
+            self.queue.append(entry)
+            self._save_queue()
+            return entry
+
+    def queue_remove(self, game_id: str) -> bool:
+        with self.lock:
+            before = len(self.queue)
+            self.queue = [q for q in self.queue if q["id"] != game_id]
+            if len(self.queue) != before:
+                self._save_queue()
+                return True
+            return False
+
+    def queue_list(self) -> list[dict]:
+        with self.lock:
+            items = list(self.queue)
+        out = []
+        for q in items:
+            g = self.games.get(q["id"])
+            if not g:
+                continue
+            info = self.public(g, detail=True)
+            info["device"] = q.get("device", "usb")
+            out.append(info)
+        return out
 
     def scan(self) -> None:
         games: dict[str, dict] = {}
@@ -510,6 +567,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"games": games, "categories": self.lib.categories()})
         if p == ["api", "v1", "categories"]:
             return self._json(200, {"categories": self.lib.categories()})
+        if p == ["api", "v1", "queue"]:
+            return self._json(200, {"queue": self.lib.queue_list()})
         if len(p) == 4 and p[:3] == ["api", "v1", "games"]:
             g = self._game(p[3])
             return self._json(200, self.lib.public(g, detail=True)) if g else self._json(404, {"error": "not found"})
@@ -571,7 +630,71 @@ class Handler(BaseHTTPRequestHandler):
         if p == ["api", "v1", "rescan"]:
             self.lib.scan()
             return self._json(200, {"games": len(self.lib.games)})
+        if len(p) == 4 and p[:3] == ["api", "v1", "queue"]:
+            g = self._game(p[3])
+            if not g:
+                return self._json(404, {"error": "not found"})
+            qs = urllib.parse.parse_qs(parsed.query)
+            dev = qs.get("device", ["usb"])[0]
+            try:
+                entry = self.lib.queue_add(g["id"], device=dev if dev in ("sd", "usb") else "usb")
+                return self._json(202, entry)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+        if p == ["api", "v1", "upload"]:
+            return self._handle_upload(urllib.parse.parse_qs(parsed.query))
         self._json(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        p = [x for x in parsed.path.split("/") if x]
+        if len(p) == 4 and p[:3] == ["api", "v1", "queue"]:
+            removed = self.lib.queue_remove(p[3])
+            return self._json(200, {"removed": removed})
+        self._json(404, {"error": "not found"})
+
+    def _handle_upload(self, qs: dict) -> None:
+        raw_name = Path(qs.get("filename", [""])[0]).name
+        low = raw_name.lower()
+        if not raw_name or not (low.endswith(Library.SUPPORTED_SUFFIXES) or low.endswith(".nkit.iso")):
+            return self._json(400, {"error": "unsupported filename (expected .iso, .wbfs, .rvz, .nkit.iso)"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self._json(400, {"error": "invalid Content-Length"})
+        if length <= 0:
+            return self._json(400, {"error": "Content-Length required"})
+
+        up_dir = self.lib.root / "_uploads"
+        up_dir.mkdir(parents=True, exist_ok=True)
+        dest = up_dir / raw_name
+        tmp = up_dir / f".{raw_name}.part"
+        left = length
+        try:
+            with tmp.open("wb") as f:
+                while left > 0:
+                    buf = self.rfile.read(min(CHUNK, left))
+                    if not buf:
+                        raise IOError("unexpected EOF during upload")
+                    f.write(buf)
+                    left -= len(buf)
+            tmp.rename(dest)
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            return self._json(500, {"error": str(e)})
+
+        self.lib.scan()
+        info = read_disc_header(dest, self.lib.root, self.lib.dolphin_tool)
+        if not info:
+            dest.unlink(missing_ok=True)
+            self.lib.scan()
+            return self._json(400, {"error": "uploaded file is not a valid Wii/GameCube disc image"})
+
+        auto_q = qs.get("queue", ["0"])[0] == "1"
+        dev = qs.get("device", ["usb"])[0]
+        if auto_q:
+            self.lib.queue_add(info["id"], device=dev if dev in ("sd", "usb") else "usb")
+        return self._json(201, {"id": info["id"], "title": info["title"], "queued": auto_q})
 
     def _send_part(self, game_id: str, name: str) -> None:
         if not ID_RE.match(game_id) or not PART_RE.match(name):

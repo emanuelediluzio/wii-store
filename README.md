@@ -33,7 +33,8 @@ download and write files. This keeps the Wii app small and fast.
 
 ```
 wii-store/
-├── server/library_server.py   library server (Python, stdlib only)
+├── server/library_server.py   home library + OSC proxy server (Python, stdlib only)
+├── desktop/wii_store_pc.py    cross-platform PC Drag & Drop client (Win/macOS/Linux)
 └── wii/
     ├── Makefile               devkitPPC template for Wii
     ├── meta.xml               Homebrew Channel metadata
@@ -68,6 +69,9 @@ python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 | POST | `/api/v1/games/<ID>/prepare` | `202 {"id","state"}` — runs `wit` (and `dolphin-tool` for `.rvz`) in background |
 | GET  | `/api/v1/files/<ID>/<ID>.wbfs` (`.wbf1`…) | file download; `Range: bytes=N-` → `206` |
 | POST | `/api/v1/rescan` | rescans the library folder |
+| POST | `/api/v1/upload?filename=<name>&queue=1` | upload backup from PC client & optionally queue |
+| GET  | `/api/v1/queue` | list games queued for Wii install |
+| POST / DELETE | `/api/v1/queue/<ID>` | add or remove a game in the Wii install queue |
 | GET  | `/api/v1/homebrew[?q=&category=&refresh=1]` | Open Shop Channel catalog proxy |
 | GET  | `/api/v1/homebrew/<slug>/files` | downloads & extracts OSC zip on server, lists files |
 | GET  | `/api/v1/homebrew/<slug>/file/<relpath>` | serves extracted homebrew file (`Range` supported) |
@@ -75,6 +79,19 @@ python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 | GET  | `/api/v1/cheats/<ID>.txt` | fetches & caches Ocarina cheat codes from `codes.rc24.xyz` |
 
 `state`: `not_prepared` → `preparing` → `ready` (or `error`).
+
+## Remote PC Client (Windows / macOS / Linux + Tailscale)
+
+Run the cross-platform Drag & Drop client from any PC (on your LAN or remotely
+over **Tailscale**):
+
+```bash
+python3 desktop/wii_store_pc.py --server http://<home-server-or-tailscale-ip>:8090
+```
+
+Drag & drop `.iso`, `.wbfs`, `.rvz`, or `.nkit.iso` files into the window: it
+uploads them to your home server, converts them in the background, and queues
+them so your Wii can pull and install them via **Remote Queue**.
 
 ## Building the Wii App
 
