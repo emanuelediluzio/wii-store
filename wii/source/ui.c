@@ -937,7 +937,7 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
                 hover = i;
         if (hover >= 0)
             sel = hover;
-        if (b == BTN_A && pointing() && hover < 0 && hit(30, 60, 140, 30))
+        if (b == BTN_A && pointing() && hover < 0 && hit(30, 60, 160, 30))
             return -7;
         if (b == BTN_A && pointing() && hover < 0) {
             b = hit(0, 180, 40, 120)     ? BTN_MINUS
@@ -964,9 +964,9 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         if (prev != sel)
             change = ticks;
         background("Roms Games Shop", dev);
-        box(34, 63, 132, 26, 13, hit(30, 60, 140, 30) ? 0x008adfff : BLUE);
-        center(100, 67, 15, WHITE, f->gc ? "GameCube  >  Wii" : "Wii  >  GameCube", 124);
-        label(178, 68, 15, BLUE, summary, 306);
+        box(34, 63, 152, 26, 13, hit(30, 60, 160, 30) ? 0x008adfff : BLUE);
+        center(110, 67, 15, WHITE, f->gc ? "Show Wii" : "Show GameCube", 144);
+        label(196, 68, 15, BLUE, summary, 290);
         center(546, 68, 15, MUTED, page_label, 112);
         page_arrow(-1, page > 1);
         page_arrow(1, page < rows->pages);
