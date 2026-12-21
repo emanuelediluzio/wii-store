@@ -5,7 +5,11 @@
 
 Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Linux. Choose the folders your Wii can browse in the native desktop folder picker. Open those folders and select games on your console. The computer prepares the files and the Wii writes them directly to a FAT32 USB drive or SD card. You can also send supported saves back to the computer before making room for another game.
 
-## Download Wii Store
+## Downloads
+
+**The online catalog, USB-only configuration and Play button require builds from main.** Get matching artifacts from successful [Wii](https://github.com/emanuelediluzio/wii-store/actions/workflows/wii.yml?query=branch%3Amain) and [desktop](https://github.com/emanuelediluzio/wii-store/actions/workflows/desktop.yml?query=branch%3Amain) runs or build from source. Sign in to GitHub to download workflow artifacts.
+
+### Earlier stable packages
 
 Get the [Wii Homebrew package](https://github.com/emanuelediluzio/wii-store/releases/download/v0.2.0/Wii-Store-Homebrew.zip) and the desktop app for your computer. The graphical Wii client works with the existing v0.1.0 desktop apps. Keep your current `config.ini` when upgrading.
 
@@ -47,10 +51,38 @@ The console screenshots were captured in Dolphin 2609b with emulated Wii Remote 
 1. **Open the desktop app** using the package for your operating system. No Python installation is required.
 2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
 3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
-4. **Prepare the SD card.** Copy the Wii package's `apps` folder to the card root. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/`. Keep a copy of any existing configuration before replacing it.
-5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Game library**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
+4. **Prepare storage.** Copy the Wii package’s `apps` folder to the root of your FAT32 SD card or USB drive. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/` or `usb:/apps/wii-store/`. A configured SD card takes priority. Wii Store mounts a single USB volume. Keep a copy of any existing configuration before replacing it.
+5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Game library → Shared folders**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
 
 The computer and Wii must be able to reach each other on the same trusted network. Allow inbound TCP port 8090 on your private network. The configuration contains a private access key. Anyone with the full address can read shared games and saves and upload save versions. Traffic uses plain HTTP. Keep the port off the public internet and regenerate the configuration if your computer's LAN address changes.
+
+## Choose a source on the Wii
+
+| Choose a source | Browse the online catalog |
+| --- | --- |
+| ![Shared folders and Roms Games](assets/screenshots/play-source.jpg) | ![First catalog page on Wii](assets/screenshots/play-catalog.jpg) |
+| **Select a title** | **Download on the computer** |
+| ![Selecting Wii Play](assets/screenshots/play-selection.jpg) | ![Resumed download progress](assets/screenshots/play-online.jpg) |
+| **Write the converted WBFS** | **Finish installation** |
+| ![WBFS transfer](assets/screenshots/play-transfer.jpg) | ![Install confirmation](assets/screenshots/play-success.jpg) |
+
+**Shared folders** uses the directories selected in the desktop app. **Roms Games** is optional. Only download titles you have permission to use. Check **Enable Roms Games on the Wii** before starting sharing. You can leave the folder list empty in this mode. The **Wii catalog** button on the desktop previews titles and supports search. Neither app opens a browser.
+
+On the console choose **Game library → Roms Games**. Press **1** to search, **+ / −** to move six rows at a time, or **Right / Left** for the next or previous site page. Pick a title and confirm **Download and install**. The computer retrieves the archive and prepares the image. Keep the desktop app running through the final transfer. Press **B** during download to stop. Select the same title again to resume a partial archive when the site supports it.
+
+Install [7-Zip](https://www.7-zip.org/) as `7z` and the [NKit CLI](https://github.com/Nanook/NKit/releases) as `nkit` on your computer for archived NKit images. The server checks the WiiStore application data folder’s `tools` directory and the system PATH. On macOS it also checks `/opt/homebrew/bin` and `/usr/local/bin`. Allow disk space for the archive, extracted image and conversion. Partial archives stay in the app’s `downloads` folder. Completed online games remain available in the server session until sharing stops. This integration depends on the third-party site’s page format and direct file availability.
+
+## Play installed games
+
+Choose the drive, **Manage installed**, a title and **Play**. With no configuration or network initialization, the app opens installed titles after drive selection. Homebrew needs a compatible libogc `boot.dol`. Only launch software you trust.
+
+| Play from Wii Store | Homebrew running in Dolphin |
+| --- | --- |
+| ![Play action](assets/screenshots/play-play.jpg) | ![Wii-Tac-Toe title screen](assets/screenshots/play-started.jpg) |
+
+For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX for quick boot. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
+
+**Tested in Dolphin 2609b on macOS.** Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
 ## 3D covers
 
@@ -69,7 +101,7 @@ Installation also saves the 3D PNG to `apps/usbloader_gx/images/ID6.png` on the 
 
 Install optional converters on the computer's PATH and restart the app. Conversions run on demand and need temporary disk space for the output and, for Wii RVZ, an intermediate ISO. Large WBFS files stream in FAT32-sized parts. The original image stays on the computer. Launch installed games with a compatible loader such as USB Loader GX or Nintendont.
 
-Only selected folders and their subfolders are indexed. Directory names are visible even when empty. Individual files selected by an earlier release are ignored. The Wii receives folder numbers and names, never absolute computer paths. The app reads disc headers, skips unsupported images and lists one entry per six-character game ID. Keep split parts together with the same base name. NKit images, multi-disc selection and shared GameCube memory cards are outside the current desktop workflow.
+Only selected folders and their subfolders are indexed. Directory names are visible even when empty. Individual files selected by an earlier release are ignored. The Wii receives folder numbers and names, never absolute computer paths. The app reads disc headers, skips unsupported images and lists one entry per six-character game ID. Keep split parts together with the same base name. Loose NKit images in shared folders, multi-disc selection and shared GameCube memory cards are outside the current desktop workflow.
 
 ## Back up a save, remove a game and play again
 
