@@ -1,0 +1,241 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod library;
+mod server;
+use eframe::egui;
+use server::Session;
+use std::{
+    fs,
+    net::IpAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+struct App {
+    home: PathBuf,
+    roots: Vec<PathBuf>,
+    ip: IpAddr,
+    key: String,
+    active: Option<(Arc<Session>, Arc<tiny_http::Server>)>,
+    status: String,
+}
+impl App {
+    fn new(home: PathBuf) -> Self {
+        let roots = fs::read(home.join("folders.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let key = fs::read_to_string(home.join("key"))
+            .ok()
+            .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+        Self {
+            home,
+            roots,
+            key,
+            ip: local_ip_address::local_ip().unwrap_or_else(|_| [127, 0, 0, 1].into()),
+            active: None,
+            status: String::new(),
+        }
+    }
+    fn start(&mut self) -> std::io::Result<()> {
+        fs::create_dir_all(&self.home)?;
+        fs::write(
+            self.home.join("folders.json"),
+            serde_json::to_vec(&self.roots)?,
+        )?;
+        fs::write(self.home.join("key"), &self.key)?;
+        let games = library::scan(&self.roots);
+        let session = Session {
+            games: Mutex::new(games),
+            key: self.key.clone(),
+            saves: self.home.join("saves"),
+            event: Mutex::new("Waiting for your Wii".into()),
+        };
+        self.active = Some(session.start(self.ip)?);
+        Ok(())
+    }
+    fn url(&self) -> String {
+        format!("http://{}:8090/{}", self.ip, self.key)
+    }
+}
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let blue = egui::Color32::from_rgb(82, 196, 255);
+        egui::CentralPanel::default().show(ctx, |ui| self.panel(ui, ctx, blue));
+    }
+}
+impl App {
+    fn panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, blue: egui::Color32) {
+        ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
+        ui.add_space(8.);
+        ui.horizontal(|ui| {
+            ui.heading(egui::RichText::new("Wii Store").size(30.).strong());
+            ui.label(
+                egui::RichText::new(if self.active.is_some() {
+                    "●  SHARING"
+                } else {
+                    "○  OFFLINE"
+                })
+                .color(blue),
+            );
+        });
+        ui.separator();
+        if let Some((session, server)) = self.active.clone() {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+            ui.label("Use this server address in sd:/apps/wii-store/config.ini");
+            ui.monospace(self.url());
+            let mut stop = false;
+            ui.horizontal(|ui| {
+                if ui.button("Save config.ini…").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("config.ini")
+                        .save_file()
+                    {
+                        self.status = fs::write(path, format!("server = {}\n", self.url()))
+                            .map_or_else(|e| e.to_string(), |_| "Configuration saved.".into());
+                    }
+                }
+                if ui.button("Copy address").clicked() {
+                    ctx.copy_text(self.url());
+                }
+                stop = ui.button("Stop sharing").clicked();
+            });
+            ui.colored_label(blue, session.event.lock().unwrap().as_str());
+            ui.label(format!("Save backups: {}", session.saves.display()));
+            ui.separator();
+            let games = session.games.lock().unwrap();
+            ui.heading(format!("Library  ·  {} games", games.len()));
+            ui.weak("Stop and restart sharing to rescan or change folders.");
+            if games.is_empty() {
+                ui.label("No supported images found. Check the folders and disc headers.");
+            }
+            egui::ScrollArea::vertical()
+                .max_height(310.)
+                .show(ui, |ui| {
+                    for g in games.values() {
+                        ui.horizontal(|ui| {
+                            ui.monospace(&g.id);
+                            ui.strong(&g.title);
+                            ui.label(g.category);
+                            ui.colored_label(
+                                blue,
+                                match g.state {
+                                    "not_prepared" => "Convert on request",
+                                    other => other,
+                                },
+                            );
+                        });
+                        if !g.error.is_empty() {
+                            ui.colored_label(egui::Color32::LIGHT_RED, &g.error);
+                        }
+                    }
+                });
+            drop(games);
+            if stop {
+                for _ in 0..4 {
+                    server.unblock();
+                }
+                self.active = None;
+                self.status = "Sharing stopped. Active transfers may finish.".into();
+            }
+        } else {
+            ui.heading("Share your library");
+            ui.label("Drop folders or disc images here, or choose them below.");
+            ui.weak("Folders include subfolders. Only supported game images appear on Wii.");
+            let mut additions: Vec<_> = ctx.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect()
+            });
+            ui.horizontal(|ui| {
+                if ui.button("＋ Add folder").clicked() {
+                    additions.extend(rfd::FileDialog::new().pick_folder())
+                }
+                if ui.button("Add images").clicked() {
+                    additions.extend(
+                        rfd::FileDialog::new()
+                            .add_filter("Disc images", &["wbfs", "iso", "rvz"])
+                            .pick_files()
+                            .unwrap_or_default(),
+                    )
+                }
+            });
+            for path in additions {
+                if !self.roots.contains(&path) {
+                    self.roots.push(path)
+                }
+            }
+            egui::ScrollArea::vertical()
+                .max_height(220.)
+                .show(ui, |ui| {
+                    self.roots.retain(|p| {
+                        ui.horizontal(|ui| {
+                            let remove = ui.small_button("Remove").clicked();
+                            ui.label(p.display().to_string());
+                            !remove
+                        })
+                        .inner
+                    });
+                });
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Network address");
+                egui::ComboBox::from_id_salt("network")
+                    .selected_text(self.ip.to_string())
+                    .show_ui(ui, |ui| {
+                        for (name, ip) in
+                            local_ip_address::list_afinet_netifas().unwrap_or_default()
+                        {
+                            if ip.is_ipv4() {
+                                ui.selectable_value(&mut self.ip, ip, format!("{name}  {ip}"));
+                            }
+                        }
+                    });
+            });
+            ui.weak("Use a trusted private network. Anyone with the address can read games and saves and add backups.");
+            if ui
+                .add_enabled(
+                    !self.roots.is_empty(),
+                    egui::Button::new(
+                        egui::RichText::new("Start sharing").color(egui::Color32::BLACK),
+                    )
+                    .fill(blue)
+                    .min_size(egui::vec2(156., 36.)),
+                )
+                .clicked()
+            {
+                self.status = self
+                    .start()
+                    .err()
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+            }
+        }
+        ui.label(&self.status);
+    }
+}
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([760., 620.])
+            .with_drag_and_drop(true),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Wii Store",
+        options,
+        Box::new(|cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            Ok(Box::new(App::new(
+                dirs::data_local_dir()
+                    .expect("No app data directory")
+                    .join("WiiStore"),
+            )))
+        }),
+    )
+}
+
+#[cfg(test)]
+mod tests;

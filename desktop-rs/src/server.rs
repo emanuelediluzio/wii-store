@@ -1,0 +1,187 @@
+use crate::library::Library;
+use serde_json::json;
+use std::{
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::SystemTime,
+};
+use tiny_http::{Header, Request, Response, Server};
+
+pub struct Session {
+    pub games: Mutex<Library>,
+    pub key: String,
+    pub saves: PathBuf,
+    pub event: Mutex<String>,
+}
+
+impl Session {
+    pub fn start(self, ip: std::net::IpAddr) -> io::Result<(Arc<Self>, Arc<Server>)> {
+        let server = Arc::new(Server::http((ip, 8090)).map_err(io::Error::other)?);
+        let session = Arc::new(self);
+        for _ in 0..4 {
+            let session = session.clone();
+            let listener = server.clone();
+            thread::spawn(move || {
+                while let Ok(req) = listener.recv() {
+                    if let Err(e) = session.handle(req) {
+                        *session.event.lock().unwrap() = e.to_string()
+                    }
+                }
+            });
+        }
+        Ok((session, server))
+    }
+
+    pub(crate) fn handle(self: &Arc<Self>, mut req: Request) -> io::Result<()> {
+        let url = req.url().to_owned();
+        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        let pieces: Vec<_> = path.split('/').collect();
+        let ["", key, "api", "v1", route @ ..] = pieces.as_slice() else {
+            return req.respond(Response::empty(404));
+        };
+        if *key != self.key {
+            return req.respond(Response::empty(404));
+        }
+        let method = req.method().as_str().to_owned();
+        if method == "GET" && route == ["games"] {
+            let params: std::collections::HashMap<_, _> = form_urlencoded::parse(query.as_bytes())
+                .into_owned()
+                .collect();
+            let q = params.get("q").cloned().unwrap_or_default().to_lowercase();
+            let games = self.games.lock().unwrap();
+            let list:Vec<_>=games.values().filter(|g|{
+                (g.title.to_lowercase().contains(&q)||g.id.to_lowercase().contains(&q))
+                && params.get("category").is_none_or(|c|c.is_empty()||c==g.category)
+            }).map(|g|json!({"id":g.id,"title":g.title,"platform":g.platform,"category":g.category,"size":g.size,"state":g.state})).collect();
+            let data = json!({"categories":["Wii","GameCube"],"games":list});
+            drop(games);
+            return reply(req, data);
+        }
+        let Some(id) = route.get(1 + usize::from(route.first() == Some(&"saves"))) else {
+            return req.respond(Response::empty(404));
+        };
+        let Some(game) = self.games.lock().unwrap().get(*id).cloned() else {
+            return req.respond(Response::empty(404));
+        };
+        match (method.as_str(), route) {
+            ("GET", ["games", _]) => reply(req, json!(game)),
+            ("POST", ["games", _, "prepare"]) => {
+                let mut games = self.games.lock().unwrap();
+                let g = games.get_mut(*id).unwrap();
+                if matches!(g.state, "not_prepared" | "error") {
+                    g.state = "preparing";
+                    let mut job = g.clone();
+                    let shared = self.clone();
+                    thread::spawn(move || {
+                        if let Err(e) = job.convert() {
+                            job.error = e.to_string();
+                            job.state = "error";
+                        }
+                        shared.games.lock().unwrap().insert(job.id.clone(), job);
+                    });
+                }
+                drop(games);
+                req.respond(Response::empty(202))
+            }
+            ("GET", ["files", _, name]) => {
+                if let Some(part) = game.parts.iter().find(|p| p.name == *name) {
+                    *self.event.lock().unwrap() = format!("Sending {}", part.name);
+                    return stream(req, &part.path, part.start, part.size);
+                }
+                req.respond(Response::empty(404))
+            }
+            (_, ["saves", platform, _]) if game.platform == *platform => {
+                let folder = self.saves.join(platform).join(id);
+                match method.as_str() {
+                    "POST" => {
+                        let Some(n @ 1..=67108864) = req.body_length() else {
+                            return req.respond(Response::empty(413));
+                        };
+                        fs::create_dir_all(&folder)?;
+                        let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
+                        if io::copy(&mut req.as_reader().take(n as u64), &mut tmp)? != n as u64 {
+                            return req.respond(Response::empty(400));
+                        }
+                        tmp.as_file().sync_all()?;
+                        let stamp = SystemTime::now()
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos();
+                        tmp.persist_noclobber(folder.join(format!("{stamp:030}.save")))?;
+                        *self.event.lock().unwrap() = format!("Saved a new backup for {id}");
+                        req.respond(Response::empty(201))
+                    }
+                    "GET" => {
+                        let file = fs::read_dir(folder)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .map(|e| e.path())
+                            .filter(|p| {
+                                p.extension().is_some_and(|s| s == "save") && !p.is_symlink()
+                            })
+                            .max();
+                        if let Some(p) = file {
+                            let n = p.metadata()?.len();
+                            return stream(req, &p, 0, n);
+                        }
+                        req.respond(Response::empty(404))
+                    }
+                    _ => req.respond(Response::empty(405)),
+                }
+            }
+            _ => req.respond(Response::empty(404)),
+        }
+    }
+}
+
+fn reply(req: Request, data: serde_json::Value) -> io::Result<()> {
+    req.respond(
+        Response::from_string(data.to_string())
+            .with_header("Content-Type: application/json".parse::<Header>().unwrap())
+            .with_chunked_threshold(usize::MAX),
+    )
+}
+
+fn stream(req: Request, path: &Path, start: u64, size: u64) -> io::Result<()> {
+    let mut f = File::open(path)?;
+    if path.is_symlink() || f.metadata()?.len() < start + size {
+        return req.respond(Response::empty(409));
+    }
+    let range = req.headers().iter().find(|h| h.field.equiv("Range"));
+    let mut offset = 0;
+    let mut headers = vec![];
+    if let Some(h) = range {
+        let value = h
+            .value
+            .as_str()
+            .strip_prefix("bytes=")
+            .and_then(|v| v.strip_suffix('-'))
+            .and_then(|v| v.parse::<u64>().ok());
+        let Some(n) = value.filter(|n| *n < size) else {
+            return req.respond(Response::empty(416));
+        };
+        offset = n;
+        headers.push(
+            format!("Content-Range: bytes {n}-{}/{size}", size - 1)
+                .parse::<Header>()
+                .unwrap(),
+        );
+    }
+    f.seek(SeekFrom::Start(start + offset))?;
+    let length = size - offset;
+    let status = if range.is_some() { 206 } else { 200 };
+    req.respond(
+        Response::new(
+            tiny_http::StatusCode(status),
+            headers,
+            f.take(length),
+            Some(length as usize),
+            None,
+        )
+        .with_chunked_threshold(usize::MAX),
+    )
+}

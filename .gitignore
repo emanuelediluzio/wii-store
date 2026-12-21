@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 wii/build/
+desktop-rs/target/
 *.elf
 *.dol
 wii_store_cache/
