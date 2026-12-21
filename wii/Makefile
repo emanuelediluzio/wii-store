@@ -68,6 +68,7 @@ DEPENDS := $(OFILES:.o=.d)
 $(OUTPUT).dol: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
 paint.o: ../assets/nunito.ia4
+music.o: ../assets/menu.pcm
 $(OFILES_SOURCES) : $(HFILES)
 
 -include $(DEPENDS)
