@@ -1,110 +1,110 @@
-# wii-store — scheletro
+# wii-store — skeleton
 
-> 🧱 **Scheletro, non funzionante.** Il server della libreria funziona (provato
-> in locale con un disco finto); l'app per Wii ha struttura, schermate e
-> logica di installazione, ma rete e JSON sono da implementare (`TODO` nel codice).
-> Non è ancora stata compilata: serve devkitPro.
+> 🧱 **Skeleton, not yet functional.** The library server works (tested locally
+> with a dummy disc); the Wii app has structure, screens, and installation
+> logic, but networking and JSON parsing are still `TODO` in the code.
+> Not compiled yet: requires devkitPro.
 
-Uno store che gira **sulla Wii**: sfogli la libreria dei **tuoi** backup
-(dischi che possiedi, copiati con CleanRip) tenuta sul Linux di casa, scegli
-la periferica e il gioco viene installato direttamente sulla chiavetta/disco
-USB, pronto per **USB Loader GX**. Niente più passaggio chiavetta → Mac.
+A store that runs **on the Wii**: browse your library of **personal backups**
+(discs you own, dumped with CleanRip) hosted on a home Linux server, pick the
+target drive, and install games directly to your USB stick/drive, ready for
+**USB Loader GX**. No more swapping the USB drive back and forth to your Mac.
 
-## Architettura
+## Architecture
 
 ```
- Linux di casa                                   Wii (Homebrew Channel)
+ Home Linux Server                               Wii (Homebrew Channel)
 ┌──────────────────────────────┐   HTTP (LAN)   ┌──────────────────────────────┐
 │ library_server.py            │◄──────────────►│ wii-store (boot.dol)         │
-│  • scansiona ~/wii/library   │   catalogo     │  • sceglie SD / USB          │
-│    (.iso / .wbfs)            │   JSON         │  • lista giochi              │
-│  • wit → .wbfs diviso 4 GiB  │                │  • scarica le parti con      │
-│    (cache)                   │   file con     │    ripresa (Range)           │
-│  • serve i file con Range    │   Range        │  • usb:/wbfs/Titolo [ID]/    │
+│  • scans ~/wii/library       │   JSON catalog │  • picks SD / USB            │
+│    (.iso / .wbfs)            │                │  • lists games               │
+│  • wit → .wbfs split 4 GiB   │   files with   │  • downloads parts with      │
+│    (cached)                  │   Range        │    resume (Range)            │
+│  • serves files with Range   │                │  • usb:/wbfs/Title [ID]/     │
 └──────────────────────────────┘                └──────────────────────────────┘
-        ▲ Tailscale (da fuori casa: API e telefono)
+        ▲ Tailscale (remote access: API & phone)
 ```
 
-Perché la conversione la fa il server: convertire ISO → WBFS sulla Wii è
-lento e complicato; `wit` sul Linux lo fa in pochi secondi/minuti e la Wii
-deve solo scaricare e scrivere file. Così l'app Wii resta piccola.
+Why conversion runs on the server: converting ISO → WBFS on the Wii is slow and
+complex; `wit` on Linux does it in seconds/minutes, leaving the Wii to simply
+download and write files. This keeps the Wii app small and fast.
 
-## Struttura
+## Structure
 
 ```
-store/
-├── server/library_server.py   server della libreria (Python, solo stdlib)
+wii-store/
+├── server/library_server.py   library server (Python, stdlib only)
 └── wii/
-    ├── Makefile               template devkitPPC per Wii
-    ├── meta.xml               scheda per l'Homebrew Channel
+    ├── Makefile               devkitPPC template for Wii
+    ├── meta.xml               Homebrew Channel metadata
     ├── config.example.ini     → sd:/apps/wii-store/config.ini
     └── source/
-        ├── main.c             flusso: periferica → lista → dettaglio → installa
-        ├── config.c/.h        legge config.ini                      ✅
-        ├── storage.c/.h       monta SD/USB, spazio, cartelle USBLGX  ✅
-        ├── install.c/.h       prepara, controlla spazio, scarica,    ✅ logica
-        │                      riprende, rinomina alla fine
-        ├── catalog.c/.h       API del server                        ⏳ JSON
-        ├── http.c/.h          client HTTP su socket libogc           ⏳
-        ├── ui.c/.h            interfaccia testuale (console)        ✅ base
-        └── homebrew.c/.h      sezione Open Shop Channel             ⏳
+        ├── main.c             flow: drive → list → details → install
+        ├── config.c/.h        reads config.ini                        ✅
+        ├── storage.c/.h       mounts SD/USB, free space, USBLGX dirs  ✅
+        ├── install.c/.h       prepares, checks space, downloads,      ✅ logic
+        │                      resumes, renames on completion
+        ├── catalog.c/.h       server API                              ⏳ JSON
+        ├── http.c/.h          HTTP client over libogc sockets         ⏳
+        ├── ui.c/.h            text console UI                         ✅ base
+        └── homebrew.c/.h      Open Shop Channel section               ⏳
 ```
 
-## Avvio del server (sul Linux)
+## Starting the Server (on Linux)
 
 ```bash
-sudo apt install wit        # Wiimms ISO Tools (o da wit.wiimm.de)
-python3 store/server/library_server.py --library ~/wii/library --cache ~/wii/cache
+sudo apt install wit        # Wiimms ISO Tools (or from wit.wiimm.de)
+python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 ```
 
 ## API (v1)
 
-| Metodo | Percorso | Risposta |
+| Method | Path | Response |
 |---|---|---|
 | GET  | `/api/v1/games` | `{"games":[{"id","title","platform","region","size","state"}]}` |
-| GET  | `/api/v1/games/<ID>` | come sopra + `"parts":[{"name","size"}]`, `"install_dir"`, `"error"` |
-| POST | `/api/v1/games/<ID>/prepare` | `202 {"id","state"}` — avvia `wit` in background |
-| GET  | `/api/v1/files/<ID>/<ID>.wbfs` (`.wbf1`…) | il file; `Range: bytes=N-` → `206` |
-| POST | `/api/v1/rescan` | rilegge la cartella della libreria |
-| GET  | `/api/v1/covers/<ID>.png` | ⏳ non implementato |
+| GET  | `/api/v1/games/<ID>` | same as above + `"parts":[{"name","size"}]`, `"install_dir"`, `"error"` |
+| POST | `/api/v1/games/<ID>/prepare` | `202 {"id","state"}` — runs `wit` in background |
+| GET  | `/api/v1/files/<ID>/<ID>.wbfs` (`.wbf1`…) | file download; `Range: bytes=N-` → `206` |
+| POST | `/api/v1/rescan` | rescans the library folder |
+| GET  | `/api/v1/covers/<ID>.png` | ⏳ not implemented |
 
-`state`: `not_prepared` → `preparing` → `ready` (oppure `error`).
+`state`: `not_prepared` → `preparing` → `ready` (or `error`).
 
-## Compilare l'app Wii
+## Building the Wii App
 
 ```bash
 # devkitPro: https://devkitpro.org/wiki/Getting_Started
 sudo dkp-pacman -S wii-dev
-cd store/wii && make
-WIILOAD=tcp:<IP-della-Wii> make run    # la invia all'Homebrew Channel
+cd wii && make
+WIILOAD=tcp:<Wii-IP> make run    # sends it to the Homebrew Channel
 ```
 
-Per installarla: `boot.dol` + `meta.xml` in `sd:/apps/wii-store/`, più
-`config.ini`.
+To install it: place `boot.dol` + `meta.xml` in `sd:/apps/wii-store/`, along
+with `config.ini`.
 
 ## TODO
 
-**Per far funzionare il primo giro**
-- [ ] `http.c`: GET/POST e download a blocchi con `Range` (vedi commenti nel file)
-- [ ] `catalog.c`: parsing JSON (consigliato cJSON copiato in `source/`)
-- [ ] compilare con devkitPPC e sistemare gli errori
-- [ ] prova reale: un tuo backup → server → Wii → USB Loader GX lo vede e parte
-- [ ] verificare le opzioni di `wit` usate (`--split-size`, `--psel data`)
+**For the first end-to-end run**
+- [ ] `http.c`: GET/POST and chunked download with `Range` (see comments in file)
+- [ ] `catalog.c`: JSON parsing (recommended: copy cJSON into `source/`)
+- [ ] compile with devkitPPC and fix any build errors
+- [ ] real hardware test: your backup → server → Wii → USB Loader GX detects and boots it
+- [ ] verify `wit` options used (`--split-size`, `--psel data`)
 
-**Dopo**
-- [ ] annullamento pulito (B) e `INST_CANCELLED`
-- [ ] attesa preparazione con messaggio e annullamento
-- [ ] copertine: il server le scarica una volta da GameTDB e le serve; la Wii
-      le copia anche nella cartella copertine di USB Loader GX
-- [ ] interfaccia grafica con GRRLIB (griglia di copertine, puntatore IR)
-- [ ] controller Classic e GameCube
-- [ ] giochi GameCube → `/games/Titolo [ID]/game.iso` per Nintendont
-- [ ] formati `.rvz` / `.nkit` sul server
-- [ ] sezione homebrew: il server fa da proxy all'Open Shop Channel (HTTPS → HTTP in LAN)
-- [ ] dal telefono: pagina web sul server per mettere in coda un'installazione
-- [ ] partizioni NTFS (oggi solo FAT32)
+**Later**
+- [ ] clean cancellation (B button) and `INST_CANCELLED`
+- [ ] preparation wait screen with progress message and cancel
+- [ ] covers: server fetches once from GameTDB and serves them; Wii also copies
+      them to USB Loader GX's covers folder
+- [ ] graphical UI with GRRLIB (cover grid, IR pointer)
+- [ ] Classic and GameCube controller support
+- [ ] GameCube games → `/games/Title [ID]/game.iso` for Nintendont
+- [ ] `.rvz` / `.nkit` support on the server
+- [ ] homebrew section: server proxies Open Shop Channel (HTTPS → HTTP over LAN)
+- [ ] mobile web UI on the server to queue installations from a phone
+- [ ] NTFS partitions (currently FAT32 only)
 
-## Note
+## Notes
 
-- Solo per i tuoi backup: il progetto non scarica giochi da internet.
-- Il server non ha autenticazione: tienilo in LAN / tailnet, mai esposto su internet.
+- Intended for your own personal backups only.
+- The server has no authentication: keep it on your LAN / tailnet, never expose it to the public internet.
