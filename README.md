@@ -7,16 +7,16 @@ Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Lin
 
 ## Downloads
 
-Install [Wii Store v0.3.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.3.0) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
+Install [Wii Store v0.4.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.0) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.3.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.3.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.3.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.3.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.3.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.3.0) · [Optional tools for archived games](#choose-a-source-on-the-wii)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.0) · [Optional tools for archived games](#choose-a-source-on-the-wii)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
