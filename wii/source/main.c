@@ -202,7 +202,10 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         free(items);
 
         int act = ui_installed_detail(&cur, cfg->desktop);
-        if (act == 6) {
+        if (!cfg->server[0] && act != 6 && act != 3 && act != 0) {
+            ui_message("This action requires a server connection.");
+            ui_wait_button();
+        } else if (act == 6) {
             ui_message("Starting %s...", cur.name);
             ui_message("%s", play_installed(&cur, dev));
             ui_wait_button();
@@ -249,23 +252,25 @@ int main(void)
     }
 
     ws_config_t cfg;
-    if (config_load(&cfg, WS_CONFIG_PATH) != 0 || cfg.server[0] == '\0') {
-        ui_message("Missing %s (see config.example.ini).", WS_CONFIG_PATH);
-        ui_wait_button();
-        goto out;
+    bool online = config_load(&cfg, WS_CONFIG_PATH) == 0 && cfg.server[0];
+    if (online) {
+        ui_message("Connecting to network...");
+        online = http_init() == 0;
     }
-
-    ui_message("Connecting to network...");
-    if (http_init() != 0) {
-        ui_message("Network unavailable.");
+    if (!online) {
+        cfg.server[0] = 0;
+        ui_message("Offline. Play installed games or check config.ini and Wi-Fi.");
         ui_wait_button();
-        goto out;
     }
 
     for (;;) {
         int d = ui_select_device(devs);
         if (d < 0) break;
         ws_storage_t *dev = &devs[d];
+        if (!online) {
+            run_installed(&cfg, dev);
+            continue;
+        }
 
         for (;;) {
             int mode = ui_select_mode(dev, cfg.desktop);

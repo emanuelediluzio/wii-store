@@ -9,7 +9,6 @@
 #include "play.h"
 
 extern const u8 relocate_begin[], relocate_end[];
-extern void __exception_closeall(void);
 
 typedef struct {
     u32 offset[18], address[18], size[18];
@@ -101,7 +100,6 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
     VIDEO_WaitVSync();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
     IRQ_Disable();
-    __exception_closeall();
     ((void (*)(void *))stub)(image);
     __builtin_unreachable();
 }
