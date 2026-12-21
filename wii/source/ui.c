@@ -168,7 +168,7 @@ int ui_select_mode(const ws_storage_t *dev)
         "Games Library (home server -> WBFS/ISO)",
         "Remote Queue (sent from PC / Tailscale)",
         "Homebrew Apps (Open Shop Channel)",
-        "Manage Installed (games, apps, covers, cheats)"
+        "Manage Installed (games, saves, apps)"
     };
     for (;;) {
         cls();
@@ -346,12 +346,15 @@ int ui_installed_detail(const ws_installed_t *item, const ws_storage_t *dev)
     printf(" Size: %.2f GiB\n", (double)item->size_bytes / (1ULL << 30));
     printf(" Path: %s\n\n", item->path);
     if (item->id[0]) {
+        printf(" Left = back up save to PC    Right = restore save\\n");
         printf(" 1 = download cover (GameTDB)\n");
         printf(" 2 = download cheat codes (txtcodes)\n");
     }
     printf(" - = DELETE from drive   B = back\n");
     for (;;) {
         ws_button_t b = ui_wait_button();
+        if (item->id[0] && b == BTN_LEFT) return 4;
+        if (item->id[0] && b == BTN_RIGHT) return 5;
         if (item->id[0] && b == BTN_1) return 1;
         if (item->id[0] && b == BTN_2) return 2;
         if (b == BTN_MINUS) {

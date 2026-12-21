@@ -19,6 +19,7 @@ typedef int (*http_progress_cb)(uint64_t done, uint64_t total, void *user);
 int  http_init(void);                       /* net_init() con retry; 0 = ok */
 int  http_get(const char *url, http_response_t *out);
 int  http_post(const char *url, const char *body, http_response_t *out);
+int  http_upload(const char *url, const char *file, size_t size);
 int  http_delete(const char *url, http_response_t *out);
 void http_response_free(http_response_t *r);
 

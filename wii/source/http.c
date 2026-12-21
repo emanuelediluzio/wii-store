@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +13,7 @@
 int http_init(void)
 {
     for (int i = 0; i < 5; i++)
-        if (net_init() >= 0) return 0;
+        if (if_config(NULL, NULL, NULL, true, 10) >= 0) return 0;
     return -1;
 }
 
@@ -160,6 +161,9 @@ static int http_request(const char *method, const char *url, const char *req_bod
         return -1;
     }
 
+    if (content_len > 8388608 || (content_len >= 0 && init_len > (size_t)content_len)) {
+        free(hdr); net_close(sock); return -1;
+    }
     size_t cap = (content_len > 0) ? (size_t)content_len + 1 : (init_len + 4096);
     char *body = malloc(cap);
     if (!body) {
@@ -287,8 +291,43 @@ int http_download(const char *url, const char *dest_path, uint64_t offset,
         if (cb && cb(done, total, user) != 0) { rc = -2; break; }
     }
 
-    fclose(fp);
+    if (fclose(fp) != 0) rc = -1;
+    if (!rc && (content_len < 0 || done != (status == 206 ? offset : 0) + (uint64_t)content_len))
+        rc = -1;
     free(buf);
     net_close(sock);
+    return rc;
+}
+
+int http_upload(const char *url, const char *file, size_t size)
+{
+    char host[128], path[512], req[1024];
+    uint16_t port;
+    if (parse_url(url, host, sizeof(host), &port, path, sizeof(path))) return -1;
+    FILE *fp = fopen(file, "rb");
+    if (!fp) return -1;
+    int sock = connect_host(host, port);
+    char *buf = malloc(HDR_BUF);
+    int rc = -1;
+    if (sock < 0 || !buf) goto end;
+    int len = snprintf(req, sizeof(req),
+        "POST %s HTTP/1.1\r\nHost: %s:%u\r\nContent-Type: application/octet-stream\r\n"
+        "Content-Length: %zu\r\nConnection: close\r\n\r\n", path, host, port, size);
+    if (len <= 0 || len >= (int)sizeof(req) || send_all(sock, req, len)) goto end;
+    while (size) {
+        size_t n = size < HDR_BUF ? size : HDR_BUF;
+        if (fread(buf, 1, n, fp) != n || send_all(sock, buf, n)) goto end;
+        size -= n;
+    }
+    char *body;
+    size_t initial;
+    int status;
+    int64_t length;
+    if (!read_headers(sock, buf, HDR_BUF, &body, &initial, &status, &length)
+        && status == 201) rc = 0;
+end:
+    if (sock >= 0) net_close(sock);
+    free(buf);
+    fclose(fp);
     return rc;
 }

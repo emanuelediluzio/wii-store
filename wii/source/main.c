@@ -14,6 +14,7 @@
 #include "homebrew.h"
 #include "install.h"
 #include "ui.h"
+#include "saves.h"
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -200,6 +201,9 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
                 ui_message("Cheats saved to %s", dest);
             else
                 ui_message("No cheat codes found for %s.", cur.id);
+            ui_wait_button();
+        } else if (act == 4 || act == 5) {
+            manage_save(cfg->server, dev, &cur, act == 5);
             ui_wait_button();
         } else if (act == 3) {
             ui_message("Deleting %s...", cur.name);
