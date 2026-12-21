@@ -15,6 +15,7 @@
 #include "install.h"
 #include "ui.h"
 #include "saves.h"
+#include "artwork.h"
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -273,6 +274,7 @@ int main(void)
     }
 
 out:
+    artwork_shutdown();
     storage_shutdown();
     return 0;
 }

@@ -21,8 +21,6 @@ CXXFLAGS = $(CFLAGS)
 LDFLAGS  = -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
 # fat: libfat per SD e USB. wiiuse/bte: Wiimote. ogc: libogc (include net_*).
-# TODO: aggiungere -lgrrlib -lpngu -lpng -ljpeg -lz -lfreetype quando
-#       passate dall'interfaccia testuale a quella grafica (GRRLIB).
 LIBS     := -lfat -lwiiuse -lbte -logc -lm
 
 LIBDIRS  := $(PORTLIBS)
@@ -66,8 +64,10 @@ else
 
 DEPENDS := $(OFILES:.o=.d)
 
+
 $(OUTPUT).dol: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
+paint.o: ../assets/nunito.ia4
 $(OFILES_SOURCES) : $(HFILES)
 
 -include $(DEPENDS)

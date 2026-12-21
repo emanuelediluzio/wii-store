@@ -1,0 +1,287 @@
+#include "paint.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <wiiuse/wpad.h>
+
+__asm__(".pushsection .rodata\n.balign 32\n.global atlas\natlas:\n.incbin "
+        "\"../assets/nunito.ia4\"\n.popsection");
+extern unsigned char atlas[];
+static GXTexObj font;
+static void *buffers[2];
+static int back;
+static u8 fifo[256 * 1024] ATTRIBUTE_ALIGN(32);
+unsigned ticks;
+
+void texture(GXTexObj *tex, void *data, int w, int h, int format)
+{
+    DCFlushRange(data, w * h * (format == GX_TF_IA4 ? 1 : 2));
+    GX_InitTexObj(tex, data, w, h, format, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_InvalidateTexAll();
+}
+
+void paint_init(void)
+{
+    VIDEO_Init();
+    GXRModeObj *m = VIDEO_GetPreferredMode(NULL);
+    for (int i = 0; i < 2; i++) {
+        buffers[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(m));
+        VIDEO_ClearFrameBuffer(m, buffers[i], COLOR_BLACK);
+    }
+    VIDEO_Configure(m);
+    VIDEO_SetNextFramebuffer(buffers[1]);
+    VIDEO_SetBlack(false);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    if (m->viTVMode & VI_NON_INTERLACE)
+        VIDEO_WaitVSync();
+
+    GX_Init(fifo, sizeof(fifo));
+    GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+    GX_SetViewport(0, 0, m->fbWidth, m->efbHeight, 0, 1);
+    GX_SetScissor(0, 0, m->fbWidth, m->efbHeight);
+    GX_SetDispCopyYScale(GX_GetYScaleFactor(m->efbHeight, m->xfbHeight));
+    GX_SetDispCopySrc(0, 0, m->fbWidth, m->efbHeight);
+    GX_SetDispCopyDst(m->fbWidth, m->xfbHeight);
+    GX_SetCopyFilter(m->aa, m->sample_pattern, GX_FALSE, m->vfilter);
+    GX_SetFieldMode(m->field_rendering, m->viHeight == 2 * m->xfbHeight);
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+    Mtx44 projection;
+    guOrtho(projection, 0, 480, 0, 640, 0, 10);
+    GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
+    Mtx model;
+    guMtxIdentity(model);
+    guMtxTransApply(model, model, 0, 0, -1);
+    GX_LoadPosMtxImm(model, GX_PNMTX0);
+    GX_SetCurrentMtx(GX_PNMTX0);
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+    GX_SetNumChans(1);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE,
+                   GX_AF_NONE);
+    GX_SetNumTexGens(1);
+    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+    GX_SetNumTevStages(1);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    texture(&font, atlas, 512, 512, GX_TF_IA4);
+    GX_LoadTexObj(&font, GX_TEXMAP0);
+}
+
+static inline void vertex(float x, float y, u32 c, float s, float t)
+{
+    GX_Position2f32(x, y);
+    GX_Color1u32(c);
+    GX_TexCoord2f32(s, t);
+}
+static inline void dot(float x, float y, u32 c) { vertex(x, y, c, 0.02f, 0.02f); }
+
+static void quad(float x, float y, float w, float h, u32 color, float u, float v, float span)
+{
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    vertex(x, y, color, u, v);
+    vertex(x + w, y, color, u + span, v);
+    vertex(x + w, y + h, color, u + span, v + span);
+    vertex(x, y + h, color, u, v + span);
+    GX_End();
+}
+void picture(GXTexObj *tex, float x, float y, float w, float h, u32 tint)
+{
+    GX_LoadTexObj(tex, GX_TEXMAP0);
+    quad(x, y, w, h, tint, 0, 0, 1);
+    GX_LoadTexObj(&font, GX_TEXMAP0);
+}
+void box(float x, float y, float w, float h, float r, u32 c)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    if (r <= 0) {
+        quad(x, y, w, h, c, .02f, .02f, 0);
+        return;
+    }
+    r = fminf(r, fminf(w, h) * .5f);
+    static const float arc[] = {0, .259f, .5f, .7071f, .866f, .966f, 1};
+    GX_Begin(GX_TRIANGLEFAN, GX_VTXFMT0, 30);
+    dot(x + w / 2, y + h / 2, c);
+    for (int i = 0; i <= 6; i++)
+        dot(x + w - r + r * arc[i], y + r - r * arc[6 - i], c);
+    for (int i = 0; i <= 6; i++)
+        dot(x + w - r + r * arc[6 - i], y + h - r + r * arc[i], c);
+    for (int i = 0; i <= 6; i++)
+        dot(x + r - r * arc[i], y + h - r + r * arc[6 - i], c);
+    for (int i = 0; i <= 6; i++)
+        dot(x + r - r * arc[6 - i], y + r - r * arc[i], c);
+    dot(x + w - r, y, c);
+    GX_End();
+}
+void panel(float x, float y, float w, float h, float r, bool active)
+{
+    box(x - 1, y + 4, w + 2, h, r + 1, 0x184f8218);
+    box(x, y + 2, w, h, r, 0x184f8230);
+    if (active) {
+        box(x - 5, y - 5, w + 10, h + 10, r + 5, 0x01bff538);
+        box(x - 3, y - 3, w + 6, h + 6, r + 3, AQUA);
+    }
+    box(x, y, w, h, r, WHITE);
+}
+
+static unsigned glyph(const char **s)
+{
+    const unsigned char *p = (const unsigned char *)*s;
+    unsigned c = *p++;
+    if ((c == 194 || c == 195) && (*p & 192) == 128)
+        c = ((c & 3) << 6) | (*p++ & 63);
+    else if (c >= 128) {
+        while ((*p & 192) == 128)
+            p++;
+        c = '?';
+    }
+    *s = (const char *)p;
+    return c < 32 ? ' ' : c;
+}
+
+static float width(const char *s, float size)
+{
+    int n = 0;
+    while (*s)
+        n += atlas[512 * 512 + glyph(&s)];
+    return n * size / 24;
+}
+
+void label(float x, float y, float size, u32 color, const char *s, float limit)
+{
+    const float scale = size / 24;
+    float end = x + limit;
+    bool ellipsis = width(s, size) > limit;
+    if (ellipsis)
+        end -= width("...", size);
+    while (*s) {
+        unsigned c = glyph(&s);
+        float advance = atlas[512 * 512 + c] * scale;
+        if (x + advance > end + .01f)
+            break;
+        if (c != ' ')
+            quad(x - 3 * scale, y - 4 * scale, 32 * scale, 32 * scale, color, (c % 16) / 16.f,
+                 (c / 16) / 16.f, 1.f / 16);
+        x += advance;
+    }
+    if (ellipsis && limit > size)
+        label(x, y, size, color, "...", 80);
+}
+void center(float x, float y, float size, u32 color, const char *s, float limit)
+{
+    label(x - fminf(limit, width(s, size)) / 2, y, size, color, s, limit);
+}
+
+void badge(float x, float y, const char *key, const char *text)
+{
+    box(x, y, 21, 21, 11, 0xd4e8f6ff);
+    center(x + 10.5f, y + 2, 15, BLUE, key, 20);
+    label(x + 26, y + 2, 15, MUTED, text, 104);
+}
+void folder_icon(float x, float y, float s)
+{
+    box(x, y, 32 * s, 24 * s, 5 * s, 0x087dd5ff);
+    box(x, y + 7 * s, 76 * s, 48 * s, 6 * s, 0x087dd5ff);
+    box(x + 6 * s, y + 12 * s, 64 * s, 32 * s, 3 * s, WHITE);
+    box(x, y + 17 * s, 76 * s, 42 * s, 6 * s, 0x37c4f6ff);
+    box(x + 8 * s, y + 24 * s, 29 * s, 3 * s, 2 * s, 0xffffffb0);
+}
+
+void background(const char *title, const ws_storage_t *dev)
+{
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    dot(0, 0, 0xf2fbffff);
+    dot(640, 0, 0xf2fbffff);
+    dot(640, 480, 0xa0ddf8ff);
+    dot(0, 480, 0xa0ddf8ff);
+    GX_End();
+    for (int layer = 0; layer < 3; layer++) {
+        GX_Begin(GX_TRIANGLESTRIP, GX_VTXFMT0, 82);
+        for (int i = 0; i <= 40; i++) {
+            float y = 315 + layer * 32 + 36 * sinf(i * .135f + layer * 1.6f + ticks * .009f);
+            dot(i * 16, y, 0xffffff50);
+            dot(i * 16, 480, 0xffffff14);
+        }
+        GX_End();
+    }
+    box(0, 0, 640, 63, 0, 0x4583b42c);
+    box(0, 0, 640, 61, 0, WHITE);
+    for (int i = 0; i < 4; i++)
+        box(27 + i % 2 * 14, 21 + i / 2 * 14, 12, 12, 4, i == 1 ? AQUA : BLUE);
+    label(62, 20, 24, INK, "Wii Store", 119);
+    if (title && *title) {
+        box(178, 24, 2, 20, 0, 0xd6e5f1ff);
+        label(193, 23, 19, MUTED, title, 236);
+    }
+    if (dev) {
+        char disk[48];
+        snprintf(disk, sizeof disk, "%s   %.1f GiB free", dev->id == DEV_SD ? "SD" : "USB",
+                 dev->free_bytes / 1073741824.);
+        box(452, 19, 162, 30, 15, 0xeaf5fdff);
+        box(464, 30, 8, 8, 4, 0x11ba84ff);
+        center(540, 25, 15, MUTED, disk, 130);
+    }
+}
+
+static float px, py;
+static bool visible, tracked;
+void pointer_hide(void) { visible = false; }
+bool pointing(void) { return visible; }
+bool hit(float x, float y, float w, float h)
+{
+    return visible && px >= x && px < x + w && py >= y && py < y + h;
+}
+void pointer_read(void)
+{
+    ir_t ir = {0};
+    WPAD_IR(WPAD_CHAN_0, &ir);
+    if (!ir.valid) {
+        visible = tracked = false;
+        return;
+    }
+    if (!tracked || fabsf(px - ir.x) + fabsf(py - ir.y) > 3) {
+        visible = true;
+        px = tracked ? .35f * px + .65f * ir.x : ir.x;
+        py = tracked ? .35f * py + .65f * ir.y : ir.y;
+    }
+    tracked = true;
+}
+
+static void cursor(void)
+{
+    // Rounded glove with raised index finger. The tip is the IR position.
+    for (int layer = 0; layer < 3; layer++) {
+        float x = px + (layer == 0 ? 2 : 0), y = py + (layer == 0 ? 4 : 0), r = layer == 2 ? 0 : 2;
+        u32 c = layer == 0 ? 0x0d36534d : layer == 1 ? 0x064885ff : WHITE;
+        box(x - 4 - r, y - r, 8 + 2 * r, 26 + 2 * r, 5, c);
+        for (int i = 0; i < 3; i++)
+            box(x + 4 + i * 7 - r, y + 12 + i * 2 - r, 7 + 2 * r, 17 + 2 * r, 4, c);
+        box(x - 5 - r, y + 20 - r, 30 + 2 * r, 20 + 2 * r, 10, c);
+        box(x - 12 - r, y + 19 - r, 11 + 2 * r, 14 + 2 * r, 6, c);
+    }
+    box(px + 3, py + 14, 2, 8, 1, BLUE);
+    box(px + 10, py + 16, 2, 7, 1, BLUE);
+    box(px + 17, py + 18, 2, 6, 1, BLUE);
+    box(px + 2, py + 33, 16, 3, 2, AQUA);
+}
+void present(void)
+{
+    if (visible)
+        cursor();
+    GX_CopyDisp(buffers[back], GX_FALSE);
+    GX_DrawDone();
+    VIDEO_SetNextFramebuffer(buffers[back]);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    back ^= 1;
+    ticks++;
+}

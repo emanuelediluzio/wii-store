@@ -36,7 +36,7 @@ int  ui_installed_detail(const ws_installed_t *item, bool desktop);
  *   >= 0: selected game index
  *   -2:   change device/mode
  *   -3:   search requested
- *   -4:   previous category
+ *   -4:   previous category (legacy homebrew)
  *   -5:   next category
  *   -1:   HOME / exit
  */
