@@ -3,6 +3,7 @@
 #include "paint.h"
 #include <gccore.h>
 #include <math.h>
+#include <ogc/lwp_watchdog.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,7 @@ ws_button_t ui_poll_button(void)
     // press, including when a trigger is held across an install confirmation.
     static u16 last_gc;
     static u32 last_wii;
-    static unsigned last_action;
+    static u64 last_action;
     u16 pad = PAD_ButtonsHeld(0);
     u32 remote = WPAD_ButtonsHeld(0);
     ws_button_t gc = map_gc(pad & ~last_gc);
@@ -89,8 +90,8 @@ ws_button_t ui_poll_button(void)
     last_gc = pad;
     last_wii = remote;
     if (gc == BTN_A || b == BTN_A) {
-        unsigned now = VIDEO_GetRetraceCount();
-        if (last_action && now - last_action < 9)
+        u64 now = gettime();
+        if (last_action && ticks_to_millisecs(now - last_action) < 150)
             return BTN_NONE;
         last_action = now;
     }
