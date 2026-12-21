@@ -41,7 +41,7 @@ int catalog_fetch_filtered(const char *server, const char *query,
 int catalog_browse(const char *server, const char *query, const char *category,
                    int folder, ws_catalog_t *out)
 {
-    char q_enc[192] = "", c_enc[96] = "", url[512];
+    char q_enc[384] = "", c_enc[96] = "", url[768];
     if (query && query[0]) url_encode(query, q_enc, sizeof(q_enc));
     if (category && category[0]) url_encode(category, c_enc, sizeof(c_enc));
 

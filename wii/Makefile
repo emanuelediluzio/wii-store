@@ -21,7 +21,7 @@ CXXFLAGS = $(CFLAGS)
 LDFLAGS  = -g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
 # fat: libfat per SD e USB. wiiuse/bte: Wiimote. ogc: libogc (include net_*).
-LIBS     := -lfat -lwiiuse -lbte -logc -lm
+LIBS     := -lasnd -lfat -lwiiuse -lbte -logc -lm
 
 LIBDIRS  := $(PORTLIBS)
 

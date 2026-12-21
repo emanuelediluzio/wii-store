@@ -26,7 +26,7 @@ typedef struct {
 } ws_hb_catalog_t;
 
 typedef struct {
-    char query[64];
+    char query[128];
     int initial, genre, year, sort;
 } ws_filters_t;
 extern const char *ws_genres[];

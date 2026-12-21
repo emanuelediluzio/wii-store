@@ -1,3 +1,4 @@
+#include "music.h"
 #include <gccore.h>
 #include <ogc/ipc.h>
 #include <wiiuse/wpad.h>
@@ -101,6 +102,7 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
     memcpy(stub, relocate_begin, relocate_end - relocate_begin);
     DCFlushRange(image, top - image);
     ICInvalidateRange(stub, 512);
+    music_stop();
     artwork_shutdown();
     storage_shutdown();
     WPAD_Shutdown();

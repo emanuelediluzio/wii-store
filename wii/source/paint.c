@@ -148,7 +148,7 @@ static unsigned glyph(const char **s)
     return c < 32 ? ' ' : c;
 }
 
-static float width(const char *s, float size)
+float text_width(const char *s, float size)
 {
     int n = 0;
     while (*s)
@@ -160,9 +160,9 @@ void label(float x, float y, float size, u32 color, const char *s, float limit)
 {
     const float scale = size / 24;
     float end = x + limit;
-    bool ellipsis = width(s, size) > limit;
+    bool ellipsis = text_width(s, size) > limit;
     if (ellipsis)
-        end -= width("...", size);
+        end -= text_width("...", size);
     while (*s) {
         unsigned c = glyph(&s);
         float advance = atlas[512 * 512 + c] * scale;
@@ -178,7 +178,7 @@ void label(float x, float y, float size, u32 color, const char *s, float limit)
 }
 void center(float x, float y, float size, u32 color, const char *s, float limit)
 {
-    label(x - fminf(limit, width(s, size)) / 2, y, size, color, s, limit);
+    label(x - fminf(limit, text_width(s, size)) / 2, y, size, color, s, limit);
 }
 
 // Keep long disc titles legible from a couch. Prefer a word boundary,
@@ -188,7 +188,7 @@ void game_title(const char *title)
     char line[65];
     snprintf(line, sizeof line, "%s", title);
     for (int size = 25; size >= 17; size -= 2) {
-        if (width(line, size) <= 282) {
+        if (text_width(line, size) <= 282) {
             label(284, 164, size, INK, line, 282);
             return;
         }
@@ -197,13 +197,13 @@ void game_title(const char *title)
             if (*p != ' ')
                 continue;
             *p = 0;
-            bool fits = width(line, size) <= 282;
+            bool fits = text_width(line, size) <= 282;
             *p = ' ';
             if (!fits)
                 break;
             split = p;
         }
-        if (split && (size == 17 || width(split + 1, size) <= 282)) {
+        if (split && (size == 17 || text_width(split + 1, size) <= 282)) {
             *split = 0;
             label(284, 153, size, INK, line, 282);
             label(284, 155 + size, size, INK, split + 1, 282);

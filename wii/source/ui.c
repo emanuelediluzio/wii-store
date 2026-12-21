@@ -1,3 +1,4 @@
+#include "music.h"
 #include "ui.h"
 #include "play.h"
 #include "artwork.h"
@@ -230,10 +231,11 @@ static int choice(const ws_storage_t *dev, const ws_storage_t *drives)
                              drives[i].free_bytes / 1073741824.);
                 else
                     strcpy(sub, "Not connected");
-                if(drives[i].total_bytes){
-                    float used=1.f-(float)drives[i].free_bytes/drives[i].total_bytes;
-                    box(cx-88,y+177,176,7,3,0xd7e9f8ff);
-                    if(used>.01f)box(cx-88,y+177,176*used,7,3,used>.9f?RED:AQUA);
+                if (drives[i].total_bytes) {
+                    float used = 1.f - (float)drives[i].free_bytes / drives[i].total_bytes;
+                    box(cx - 88, y + 177, 176, 7, 3, 0xd7e9f8ff);
+                    if (used > .01f)
+                        box(cx - 88, y + 177, 176 * used, 7, 3, used > .9f ? RED : AQUA);
                 }
             } else
                 strcpy(sub, i ? "Games, apps and saves" : "Browse shared folders");
@@ -286,14 +288,83 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
     }
 }
 
+void ui_splash(const char *status, int start, int end)
+{
+    for (int t = start; t < end; t++) {
+        background(NULL, NULL);
+        box(0, 0, 640, 65, 0, 0xf2fbffff);
+        for (int i = 0; i < 4; i++) {
+            int delay = t - i * 4;
+            if (delay < 0)
+                continue;
+            float y = 123 + 49 * (i / 2) + 27 * (1 - ease(delay));
+            box(275 + 49 * (i % 2), y, 41, 41, 12, i == 1 ? AQUA : BLUE);
+        }
+        center(320, 232, 42, INK, "Wii Store", 400);
+        center(320, 315, 18, MUTED, status, 500);
+        for (int i = 0; i < 3; i++)
+            box(297 + i * 19, 361 - 5 * sinf(.19f * t - i), 9, 9, 4, i == 1 ? BLUE : AQUA);
+        present();
+    }
+}
+
 int ui_select_mode(const ws_storage_t *dev, bool desktop)
 {
     if (desktop) {
-        int k = choice(dev, NULL);
-        if (k != 0) return k == 1 ? 3 : k;
-        const char *sources[] = {"Shared folders", "Roms Games", "Open Shop Channel"};
-        int source = menu("Choose a source", dev, sources, 3, 0, false);
-        return source == 2 ? 2 : source == 1 ? 4 : source < 0 ? 5 : 0;
+        const char *labels[] = {"Roms Games Shop", "Shared folders", "Open Shop Channel",
+                                "Manage installed"};
+        const int modes[] = {4, 0, 2, 3};
+        int sel = 0;
+        for (;;) {
+            ws_button_t b = ui_poll_button();
+            int hover = hit(47, 83, 546, 119) ? 0 : -1;
+            for (int i = 1; i < 4; i++)
+                if (hit(47, 151 + i * 62, 546, 55))
+                    hover = i;
+            if (hover >= 0)
+                sel = hover;
+            if (b == BTN_UP)
+                sel = (sel + 3) % 4;
+            if (b == BTN_DOWN)
+                sel = (sel + 1) % 4;
+            if (b == BTN_HOME)
+                return -1;
+            if (b == BTN_B || (b == BTN_A && hit(450, 421, 180, 59)))
+                return -2;
+            if (b == BTN_A && (!pointing() || hover >= 0))
+                return modes[sel];
+            if (b == BTN_2 || (b == BTN_A && hit(207, 421, 197, 59)))
+                music_toggle();
+            background("Home", dev);
+            panel(47, 83, 546, 119, 24, sel == 0);
+            box(52, 88, 536, 109, 20, sel == 0 ? BLUE : 0x317bbaff);
+            box(109, 107, 38, 38, 18, WHITE);
+            box(115, 113, 26, 26, 13, BLUE);
+            box(90, 124, 76, 54, 10, WHITE);
+            box(102, 148, 21, 6, 2, BLUE);
+            box(110, 140, 6, 22, 2, BLUE);
+            box(135, 151, 9, 9, 4, AQUA);
+            box(146, 141, 9, 9, 4, BLUE);
+            label(191, 107, 33, WHITE, labels[0], 380);
+            label(193, 153, 18, WHITE, "Find and download Wii games", 372);
+            for (int i = 1; i < 4; i++) {
+                int y = 151 + i * 62;
+                panel(47, y, 546, 55, 18, i == sel);
+                if (i == 1)
+                    folder_icon(81, y + 12, .51f);
+                else {
+                    box(82, y + 11, 38, 33, 9, i == 2 ? AQUA : BLUE);
+                    center(101, y + 14, 21, WHITE, i == 2 ? "H" : "+", 36);
+                }
+                label(153, y + 15, 21, INK, labels[i], 390);
+                center(553, y + 15, 21, BLUE, ">", 30);
+            }
+            foot();
+            badge(46, 439, "A", "Open");
+            badge(235, 439, "2", music_enabled() ? "Music on" : "Music off");
+            badge(476, 439, "B", "Storage");
+            present();
+        }
     }
     const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "Manage installed"};
     return menu("Choose a section", dev, modes, 4, 0, false);
@@ -488,15 +559,15 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed,
 
 bool ui_input_text(const char *prompt, char *buf, int max_len)
 {
-    const char *keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+    const char *keys = "QWERTYUIOPASDFGHJKL'ZXCVBNM-.:1234567890&!,()/ ";
     char edit[128];
     snprintf(edit, sizeof edit, "%s", buf);
     int sel = 0;
     for (;;) {
         ws_button_t b = ui_poll_button();
         int hover = -1;
-        for (int i = 0; i < 40; i++)
-            if (hit(43 + i % 10 * 56, 148 + i / 10 * 55, 49, 46))
+        for (int i = 0; i < 50; i++)
+            if (hit(43 + i % 10 * 56, 136 + i / 10 * 54, 49, 46))
                 hover = i;
         if (hover >= 0)
             sel = hover;
@@ -515,30 +586,35 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
         }
         if (b == BTN_HOME)
             return false;
-        sel = move_grid(sel, 40, b, 10, 40);
+        sel = move_grid(sel, 50, b, 10, 50);
         int n = strlen(edit);
-        if (b == BTN_PLUS || (b == BTN_A && sel == 39)) {
+        if (b == BTN_PLUS || (b == BTN_A && sel == 49)) {
             snprintf(buf, max_len, "%s", edit);
             return true;
         }
-        if (b == BTN_MINUS || (b == BTN_A && sel == 38))
+        if (b == BTN_MINUS || (b == BTN_A && sel == 48))
             edit[0] = 0;
-        if ((b == BTN_B || (b == BTN_A && sel == 37)) && n)
+        if ((b == BTN_B || (b == BTN_A && sel == 47)) && n)
             edit[n - 1] = 0;
-        if (b == BTN_A && sel <= 36 && n < max_len - 1 && n < 127) {
+        if (b == BTN_A && sel <= 46 && n < max_len - 1 && n < 127) {
             edit[n] = keys[sel];
             edit[n + 1] = 0;
         }
         background("Search", NULL);
         box(43, 83, 554, 47, 19, WHITE);
-        label(58, 94, 20, *edit ? INK : MUTED, *edit ? edit : prompt, 516);
-        for (int i = 0; i < 40; i++) {
-            int x = 43 + i % 10 * 56, y = 148 + i / 10 * 55;
-            char ch[2] = {i < 36 ? keys[i] : 0, 0};
-            const char *cmd[] = {"Space", "Del", "Clear", "Go"};
+        const char *tail = edit;
+        while (text_width(tail, 20) > 493)
+            tail++;
+        label(58, 94, 20, *edit ? INK : MUTED, *edit ? tail : prompt, 510);
+        if (*edit && ticks % 60 < 38)
+            box(60 + text_width(tail, 20), 94, 2, 23, 1, BLUE);
+        for (int i = 0; i < 50; i++) {
+            int x = 43 + i % 10 * 56, y = 136 + i / 10 * 54;
+            char ch[2] = {i < 46 ? keys[i] : 0, 0};
+            const char *cmd[] = {"Space", "Del", "Clear", "Find"};
             panel(x, y, 49, 46, 10, i == sel);
-            center(x + 24, y + 12, i < 36 ? 20 : 14, i == 39 ? BLUE : INK,
-                   i < 36 ? ch : cmd[i - 36], 47);
+            center(x + 24, y + 12, i < 46 ? 20 : 14, i == 49 ? BLUE : INK,
+                   i < 46 ? ch : cmd[i - 46], 47);
         }
         foot();
         badge(26, 439, "H", "Cancel");
@@ -549,8 +625,8 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
     }
 }
 
-static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installed_t *items, int count, int sel,
-                const ws_storage_t *dev, const char *filter)
+static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installed_t *items,
+                int count, int sel, const ws_storage_t *dev, const char *filter)
 {
     sel = clamp(sel, count);
     for (;;) {
@@ -583,26 +659,30 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
         background(hb ? (*filter ? filter : "Homebrew") : "Installed", dev);
         if (hb) {
             char info[112];
-            snprintf(info,sizeof info,"%d apps   /   Left and Right: category",count);
-            label(52,66,15,MUTED,info,542);
+            snprintf(info, sizeof info, "%d apps   /   Left and Right: category", count);
+            label(52, 66, 15, MUTED, info, 542);
         }
         if (!hb) {
             char summary[112];
-            snprintf(summary,sizeof summary,"Largest first     /     %.2f of %.2f GiB free",dev->free_bytes/1073741824.,dev->total_bytes/1073741824.);
-            label(50,66,15,MUTED,summary,530);
+            snprintf(summary, sizeof summary, "Largest first     /     %.2f of %.2f GiB free",
+                     dev->free_bytes / 1073741824., dev->total_bytes / 1073741824.);
+            label(50, 66, 15, MUTED, summary, 530);
         }
         if (!count)
             center(320, 218, 23, MUTED, "No items found", 490);
         for (int i = top; i < count && i < top + 6; i++) {
             int y = 91 + (i - top) * 53;
             panel(44, y, 552, 46, 11, i == sel);
-            if(hb) {
-                GXTexObj *tex=artwork(server,hb->apps[i].icon);
-                if(tex)picture(tex,52,y-19,61,83,WHITE);
-                label(122,y+11,18,INK,hb->apps[i].display_name,309);
-            } else label(61,y+11,19,INK,items[i].name,372);
+            if (hb) {
+                GXTexObj *tex = artwork(server, hb->apps[i].icon);
+                if (tex)
+                    picture(tex, 52, y - 19, 61, 83, WHITE);
+                label(122, y + 11, 18, INK, hb->apps[i].display_name, 309);
+            } else
+                label(61, y + 11, 19, INK, items[i].name, 372);
             char size[48];
-            if (!hb) snprintf(size,sizeof size,"%.1f MiB",items[i].size_bytes/1048576.);
+            if (!hb)
+                snprintf(size, sizeof size, "%.1f MiB", items[i].size_bytes / 1048576.);
             center(508, y + 13, 15, BLUE, hb ? hb->apps[i].category : size, 132);
         }
         foot();
@@ -616,41 +696,49 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
 }
 int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_storage_t *dev)
 {
-    return list(NULL,NULL, items, count, sel, dev, "");
+    return list(NULL, NULL, items, count, sel, dev, "");
 }
 int ui_hb_list(const ws_hb_catalog_t *hb, int sel, const ws_storage_t *dev, const char *query,
-               const char *filter,const char *server)
+               const char *filter, const char *server)
 {
     (void)query;
-    return list(server,hb, NULL, hb->count, sel, dev, filter);
+    return list(server, hb, NULL, hb->count, sel, dev, filter);
 }
-bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev,const char *server)
+bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev, const char *server)
 {
-    for(;;){
-        ws_button_t b=ui_poll_button();
-        if(b==BTN_B||b==BTN_HOME||(b==BTN_A&&hit(0,421,155,59)))return false;
-        if(b==BTN_A&&(!pointing()||hit(145,311,350,55)||hit(445,421,195,59)))return true;
-        background("Open Shop Channel",dev);
-        panel(48,100,544,292,22,false);
-        GXTexObj *tex=artwork(server,hb->icon);
-        if(tex)picture(tex,66,69,152,207,WHITE);
-        label(226,130,22,INK,hb->display_name,338);
-        label(226,166,17,BLUE,hb->author,329);
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(0, 421, 155, 59)))
+            return false;
+        if (b == BTN_A && (!pointing() || hit(145, 311, 350, 55) || hit(445, 421, 195, 59)))
+            return true;
+        background("Open Shop Channel", dev);
+        panel(48, 100, 544, 292, 22, false);
+        GXTexObj *tex = artwork(server, hb->icon);
+        if (tex)
+            picture(tex, 66, 69, 152, 207, WHITE);
+        label(226, 130, 22, INK, hb->display_name, 338);
+        label(226, 166, 17, BLUE, hb->author, 329);
         char info[128];
-        snprintf(info,sizeof info,"%s   /   %s",hb->category,hb->version);
-        label(226,196,16,MUTED,info,333);
-        center(320,238,17,INK,hb->short_desc,502);
-        snprintf(info,sizeof info,"%.1f MiB download   /   %.1f MiB free",hb->archive_size/1048576.,dev->free_bytes/1048576.);
-        center(320,270,16,MUTED,info,496);
-        box(145,311,350,55,26,BLUE);center(320,325,20,WHITE,"Install app",321);
-        foot();badge(35,439,"B","Back");badge(471,439,"A","Install");present();
+        snprintf(info, sizeof info, "%s   /   %s", hb->category, hb->version);
+        label(226, 196, 16, MUTED, info, 333);
+        center(320, 238, 17, INK, hb->short_desc, 502);
+        snprintf(info, sizeof info, "%.1f MiB download   /   %.1f MiB free",
+                 hb->archive_size / 1048576., dev->free_bytes / 1048576.);
+        center(320, 270, 16, MUTED, info, 496);
+        box(145, 311, 350, 55, 26, BLUE);
+        center(320, 325, 20, WHITE, "Install app", 321);
+        foot();
+        badge(35, 439, "B", "Back");
+        badge(471, 439, "A", "Install");
+        present();
     }
 }
 
 int ui_installed_detail(const ws_installed_t *item, bool desktop)
 {
     const char *options[6] = {"Play", "Update cover", desktop ? "Back up save" : "Download cheats",
-                             "Restore save", "Delete from drive"};
+                              "Restore save", "Delete from drive"};
     int actions[6] = {6, 1, desktop ? 4 : 2, 5, 3};
     int count = desktop ? 5 : 4;
     if (!item->id[0]) {
@@ -663,10 +751,10 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     options[count - 1] = "Delete from drive";
     actions[count - 1] = 3;
     if (item->id[0]) {
-        options[count] = options[count-1];
+        options[count] = options[count - 1];
         actions[count] = 3;
-        options[count-1]="Online & USB Loader GX";
-        actions[count-1]=7;
+        options[count - 1] = "Online & USB Loader GX";
+        actions[count - 1] = 7;
         count++;
     }
     int k = menu(item->name, NULL, options, count, 0, true);
@@ -674,17 +762,17 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
         return 0;
     int act = actions[k];
     if (act == 7) {
-        const char *opts[] = {"Play with GX profile","Open USB Loader GX","Back"};
+        const char *opts[] = {"Play with GX profile", "Open USB Loader GX", "Back"};
         char title[100];
-        gx_profile(item->id,title,sizeof title);
-        int selected=menu(title,NULL,opts,3,0,false);
-        return selected==0?6:selected==1?7:0;
+        gx_profile(item->id, title, sizeof title);
+        int selected = menu(title, NULL, opts, 3, 0, false);
+        return selected == 0 ? 6 : selected == 1 ? 7 : 0;
     }
     if (act == 1)
         artwork_reset(item->id);
     if (act == 3) {
         char detail[96];
-        snprintf(detail,sizeof detail,"Delete folder (%.1f MiB)",item->size_bytes/1048576.);
+        snprintf(detail, sizeof detail, "Delete folder (%.1f MiB)", item->size_bytes / 1048576.);
         const char *confirm[] = {"Cancel", detail};
         if (menu(item->path, NULL, confirm, 2, 0, true) != 1)
             return 0;
@@ -692,187 +780,266 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     return act;
 }
 
-const char *ws_genres[] = {"All genres", "Action", "Adventure", "Fighting", "Misc", "Platform",
-                           "Puzzle", "Racing", "Role-Playing", "Shooter", "Simulation", "Sports", "Strategy"};
+const char *ws_genres[] = {"All genres", "Action", "Adventure", "Fighting",     "Misc",
+                           "Platform",   "Puzzle", "Racing",    "Role-Playing", "Shooter",
+                           "Simulation", "Sports", "Strategy"};
 const char *ws_sorts[] = {"Popular", "A to Z", "Newest", "Oldest"};
 
 static void filter_value(const ws_filters_t *f, int row, char *out, size_t n)
 {
-    if (!row && f->initial) snprintf(out,n,"%c", " #ABCDEFGHIJKLMNOPQRSTUVWXYZ"[f->initial]);
-    else if (row==2 && f->year) snprintf(out,n,"%d",f->year);
-    else snprintf(out,n,"%s", row==0 ? "Any letter" : row==1 ? ws_genres[f->genre] :
-                  row==2 ? "Any year" : ws_sorts[f->sort]);
+    if (!row && f->initial)
+        snprintf(out, n, "%c", " #ABCDEFGHIJKLMNOPQRSTUVWXYZ"[f->initial]);
+    else if (row == 2 && f->year)
+        snprintf(out, n, "%d", f->year);
+    else
+        snprintf(out, n, "%s",
+                 row == 0   ? "Any letter"
+                 : row == 1 ? ws_genres[f->genre]
+                 : row == 2 ? "Any year"
+                            : ws_sorts[f->sort]);
 }
 
 bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev)
 {
     ws_filters_t f = *filters;
-    const char *names[] = {"Starts with","Genre","Release year","Sort by"};
-    int sel=0;
+    const char *names[] = {"Starts with", "Genre", "Release year", "Sort by"};
+    int sel = 0;
     for (;;) {
-        ws_button_t b=ui_poll_button();
-        int hover=-1, dir=1;
-        for(int i=0;i<4;i++) if(hit(70,108+57*i,500,49)){
-            hover=i;
-            if(hit(70,108+57*i,210,49)) dir=-1;
-        }
-        if(hit(70,346,180,48)) hover=4;
-        if(hit(264,346,306,48)) hover=5;
-        if(hover>=0) sel=hover;
-        if(b==BTN_A && pointing() && hover<0)
-            b=hit(0,421,140,59)?BTN_B:hit(445,421,195,59)?BTN_PLUS:BTN_NONE;
-        if(b==BTN_B||b==BTN_HOME) return false;
-        if(b==BTN_PLUS||(b==BTN_A && sel==5)){*filters=f;return true;}
-        if(b==BTN_UP) sel=(sel+5)%6;
-        if(b==BTN_DOWN) sel=(sel+1)%6;
-        if(sel>=4 && (b==BTN_LEFT||b==BTN_RIGHT)) sel=9-sel;
-        if(b==BTN_A && sel==4) f=(ws_filters_t){0};
-        if(sel<4 && (b==BTN_LEFT||b==BTN_RIGHT||b==BTN_A)){
-            if(b!=BTN_A) dir=b==BTN_LEFT?-1:1;
-            if(sel==0) f.initial=(f.initial+28+dir)%28;
-            if(sel==1) f.genre=(f.genre+13+dir)%13;
-            if(sel==2){
-                if(!f.year) f.year=dir>0?2006:2020;
-                else {f.year+=dir;if(f.year<2006||f.year>2020) f.year=0;}
+        ws_button_t b = ui_poll_button();
+        int hover = -1, dir = 1;
+        for (int i = 0; i < 4; i++)
+            if (hit(70, 108 + 57 * i, 500, 49)) {
+                hover = i;
+                if (hit(70, 108 + 57 * i, 210, 49))
+                    dir = -1;
             }
-            if(sel==3) f.sort=(f.sort+4+dir)%4;
+        if (hit(70, 346, 180, 48))
+            hover = 4;
+        if (hit(264, 346, 306, 48))
+            hover = 5;
+        if (hover >= 0)
+            sel = hover;
+        if (b == BTN_A && pointing() && hover < 0)
+            b = hit(0, 421, 140, 59) ? BTN_B : hit(445, 421, 195, 59) ? BTN_PLUS : BTN_NONE;
+        if (b == BTN_B || b == BTN_HOME)
+            return false;
+        if (b == BTN_PLUS || (b == BTN_A && sel == 5)) {
+            *filters = f;
+            return true;
         }
-        background("Filters",dev);
-        center(320,73,17,MUTED,"Use Left / Right or point at the arrows",540);
-        for(int i=0;i<4;i++){
-            int y=108+57*i;
-            char value[36];filter_value(&f,i,value,sizeof value);
-            panel(70,y,500,49,15,i==sel);
-            label(89,y+13,18,INK,names[i],155);
-            label(252,y+11,21,BLUE,"<",30);
-            center(399,y+12,19,BLUE,value,220);
-            label(535,y+11,21,BLUE,">",30);
+        if (b == BTN_UP)
+            sel = (sel + 5) % 6;
+        if (b == BTN_DOWN)
+            sel = (sel + 1) % 6;
+        if (sel >= 4 && (b == BTN_LEFT || b == BTN_RIGHT))
+            sel = 9 - sel;
+        if (b == BTN_A && sel == 4)
+            f = (ws_filters_t){0};
+        if (sel < 4 && (b == BTN_LEFT || b == BTN_RIGHT || b == BTN_A)) {
+            if (b != BTN_A)
+                dir = b == BTN_LEFT ? -1 : 1;
+            if (sel == 0)
+                f.initial = (f.initial + 28 + dir) % 28;
+            if (sel == 1)
+                f.genre = (f.genre + 13 + dir) % 13;
+            if (sel == 2) {
+                if (!f.year)
+                    f.year = dir > 0 ? 2006 : 2020;
+                else {
+                    f.year += dir;
+                    if (f.year < 2006 || f.year > 2020)
+                        f.year = 0;
+                }
+            }
+            if (sel == 3)
+                f.sort = (f.sort + 4 + dir) % 4;
         }
-        panel(70,346,180,48,16,sel==4);center(160,359,18,INK,"Reset all",160);
-        panel(264,346,306,48,16,sel==5);center(417,359,18,BLUE,"Apply filters",270);
-        foot();badge(36,439,"B","Cancel");badge(463,439,"+","Apply");present();
+        background("Filters", dev);
+        center(320, 73, 17, MUTED, "Use Left / Right or point at the arrows", 540);
+        for (int i = 0; i < 4; i++) {
+            int y = 108 + 57 * i;
+            char value[36];
+            filter_value(&f, i, value, sizeof value);
+            panel(70, y, 500, 49, 15, i == sel);
+            label(89, y + 13, 18, INK, names[i], 155);
+            label(252, y + 11, 21, BLUE, "<", 30);
+            center(399, y + 12, 19, BLUE, value, 220);
+            label(535, y + 11, 21, BLUE, ">", 30);
+        }
+        panel(70, 346, 180, 48, 16, sel == 4);
+        center(160, 359, 18, INK, "Reset all", 160);
+        panel(264, 346, 306, 48, 16, sel == 5);
+        center(417, 359, 18, BLUE, "Apply filters", 270);
+        foot();
+        badge(36, 439, "B", "Cancel");
+        badge(463, 439, "+", "Apply");
+        present();
     }
 }
 
-static void online_cover(const ws_homebrew_t *g,const char *server,float x,float y,float h)
+static void online_cover(const ws_homebrew_t *g, const char *server, float x, float y, float h)
 {
-    GXTexObj *tex=artwork(server,g->name);
-    float w=h*176/240;
-    if(tex) picture(tex,x-w/2,y,w,h,WHITE);
+    GXTexObj *tex = artwork(server, g->name);
+    float w = h * 176 / 240;
+    if (tex)
+        picture(tex, x - w / 2, y, w, h, WHITE);
     else {
-        box(x-w*.43f,y+7,w*.86f,h-14,6,0xcde6f8ff);
-        center(x,y+h*.32f,17,BLUE,"Wii",w*.8f);
-        center(x,y+h*.55f,13,INK,g->display_name,w*.76f);
+        box(x - w * .43f, y + 7, w * .86f, h - 14, 6, 0xcde6f8ff);
+        center(x, y + h * .32f, 17, BLUE, "Wii", w * .8f);
+        center(x, y + h * .55f, 13, INK, g->display_name, w * .76f);
     }
 }
-int ui_online_list(const ws_hb_catalog_t *rows,int sel,const ws_storage_t *dev,int page,
-                   const char *server,const ws_filters_t *f)
+int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, int page,
+                   const char *server, const ws_filters_t *f)
 {
-    int count=rows->count;
-    sel=clamp(sel,count);
-    char summary[160],page_label[48];
-    snprintf(summary,sizeof summary,"%d games%s  /  %s",rows->total,rows->partial?" (partial)":"",ws_sorts[f->sort]);
-    for(int i=0;i<3;i++){
-        if(!(i==0?f->initial:i==1?f->genre:f->year)) continue;
-        char value[36];filter_value(f,i,value,sizeof value);
-        snprintf(summary+strlen(summary),sizeof summary-strlen(summary),"  /  %s",value);
+    int count = rows->count;
+    sel = clamp(sel, count);
+    char summary[160], page_label[48];
+    snprintf(summary, sizeof summary, "%d games%s  /  %s", rows->total,
+             rows->partial ? " (partial)" : "", ws_sorts[f->sort]);
+    for (int i = 0; i < 3; i++) {
+        if (!(i == 0 ? f->initial : i == 1 ? f->genre : f->year))
+            continue;
+        char value[36];
+        filter_value(f, i, value, sizeof value);
+        snprintf(summary + strlen(summary), sizeof summary - strlen(summary), "  /  %s", value);
     }
-    if(f->query[0]) snprintf(summary+strlen(summary),sizeof summary-strlen(summary),"  /  %s",f->query);
-    snprintf(page_label,sizeof page_label,"%d / %d",page,rows->pages);
-    unsigned start=ticks,change=ticks;
-    for(;;){
-        ws_button_t b=ui_poll_button();
-        int hover=-1,prev=sel;
-        for(int i=0;i<count;i++) if(hit(42+i%5*112,94+i/5*134,106,131)) hover=i;
-        if(hover>=0) sel=hover;
-        if(b==BTN_A && pointing() && hover<0){
-            b=hit(0,180,40,120)?BTN_MINUS:hit(600,180,40,120)?BTN_PLUS:
-              hit(0,421,130,59)?BTN_B:hit(130,421,133,59)?BTN_1:
-              hit(263,421,170,59)?BTN_2:hit(433,421,207,59)?BTN_A:BTN_NONE;
+    if (f->query[0])
+        snprintf(summary + strlen(summary), sizeof summary - strlen(summary), "  /  %s", f->query);
+    snprintf(page_label, sizeof page_label, "%d / %d", page, rows->pages);
+    unsigned start = ticks, change = ticks;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int hover = -1, prev = sel;
+        for (int i = 0; i < count; i++)
+            if (hit(42 + i % 5 * 112, 94 + i / 5 * 134, 106, 131))
+                hover = i;
+        if (hover >= 0)
+            sel = hover;
+        if (b == BTN_A && pointing() && hover < 0) {
+            b = hit(0, 180, 40, 120)     ? BTN_MINUS
+                : hit(600, 180, 40, 120) ? BTN_PLUS
+                : hit(0, 421, 130, 59)   ? BTN_B
+                : hit(130, 421, 133, 59) ? BTN_1
+                : hit(263, 421, 170, 59) ? BTN_2
+                : hit(433, 421, 207, 59) ? BTN_A
+                                         : BTN_NONE;
         }
-        if(b==BTN_HOME||b==BTN_B) return -2;
-        if(b==BTN_1) return -3;
-        if(b==BTN_2) return -6;
-        if(b==BTN_MINUS && page>1) return -4;
-        if(b==BTN_PLUS && page<rows->pages) return -5;
-        if(b==BTN_A && count) return sel;
-        sel=move_grid(sel,count,b,5,10);
-        if(prev!=sel)change=ticks;
-        background("Roms Games",dev);
-        label(40,68,15,BLUE,summary,444);
-        center(546,68,15,MUTED,page_label,112);
-        page_arrow(-1,page>1);page_arrow(1,page<rows->pages);
-        if(!count){
-            center(320,204,24,INK,"No matching titles",510);
-            center(320,244,17,MUTED,"Change your search or reset the filters",530);
+        if (b == BTN_HOME || b == BTN_B)
+            return -2;
+        if (b == BTN_1)
+            return -3;
+        if (b == BTN_2)
+            return -6;
+        if (b == BTN_MINUS && page > 1)
+            return -4;
+        if (b == BTN_PLUS && page < rows->pages)
+            return -5;
+        if (b == BTN_A && count)
+            return sel;
+        sel = move_grid(sel, count, b, 5, 10);
+        if (prev != sel)
+            change = ticks;
+        background("Roms Games Shop", dev);
+        label(40, 68, 15, BLUE, summary, 444);
+        center(546, 68, 15, MUTED, page_label, 112);
+        page_arrow(-1, page > 1);
+        page_arrow(1, page < rows->pages);
+        if (!count) {
+            center(320, 204, 24, INK, "No matching titles", 510);
+            center(320, 244, 17, MUTED, "Change your search or reset the filters", 530);
         }
-        for(int i=0;i<count;i++){
-            float lift=sel==i?ease(ticks-change):0;
-            float x=95+i%5*112,y=97+i/5*134-4*lift+12*(1-ease((int)(ticks-start)-i));
-            float h=120+8*lift,w=94+6*lift;
-            panel(x-w/2,y,w,h,11,i==sel);
-            online_cover(&rows->apps[i],server,x,y-2,h+4);
+        for (int i = 0; i < count; i++) {
+            float lift = sel == i ? ease(ticks - change) : 0;
+            float x = 95 + i % 5 * 112,
+                  y = 97 + i / 5 * 134 - 4 * lift + 12 * (1 - ease((int)(ticks - start) - i));
+            float h = 120 + 8 * lift, w = 94 + 6 * lift;
+            panel(x - w / 2, y, w, h, 11, i == sel);
+            online_cover(&rows->apps[i], server, x, y - 2, h + 4);
         }
-        if(count){
-            const ws_homebrew_t *g=&rows->apps[sel];
-            char meta[120];snprintf(meta,sizeof meta,"%s   /   %s   /   %s",g->year,g->category,g->author);
-            box(40,364,560,51,15,0xffffffed);
-            center(320,367,19,INK,g->display_name,536);
-            center(320,391,15,BLUE,meta,535);
+        if (count) {
+            const ws_homebrew_t *g = &rows->apps[sel];
+            char meta[120];
+            snprintf(meta, sizeof meta, "%s   /   %s   /   %s", g->year, g->category, g->author);
+            box(40, 364, 560, 51, 15, 0xffffffed);
+            center(320, 367, 19, INK, g->display_name, 536);
+            center(320, 391, 15, BLUE, meta, 535);
         }
-        foot();badge(35,439,"B","Back");badge(151,439,"1","Search");badge(285,439,"2","Filters");badge(471,439,"A","Details");present();
+        foot();
+        badge(35, 439, "B", "Back");
+        badge(151, 439, "1", "Search");
+        badge(285, 439, "2", "Filters");
+        badge(471, 439, "A", "Details");
+        present();
     }
 }
-bool ui_online_confirm(const ws_homebrew_t *g,const ws_storage_t *dev,const char *server)
+bool ui_online_confirm(const ws_homebrew_t *g, const ws_storage_t *dev, const char *server)
 {
-    unsigned start=ticks;
-    for(;;){
-        ws_button_t b=ui_poll_button();
-        if(b==BTN_B||b==BTN_HOME||(b==BTN_A&&hit(0,421,160,59))) return false;
-        if(b==BTN_A&&(!pointing()||hit(284,312,268,52)||hit(445,421,195,59))) return true;
-        background("Game details",dev);
-        panel(46,92,548,301,25,false);
-        float h=254+18*ease(ticks-start);
-        online_cover(g,server,163,242-h/2,h);
-        char info[112];snprintf(info,sizeof info,"WII    /    %s    /    %s",g->year,g->category);
-        label(284,119,17,BLUE,info,282);
+    unsigned start = ticks;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(0, 421, 160, 59)))
+            return false;
+        if (b == BTN_A && (!pointing() || hit(284, 312, 268, 52) || hit(445, 421, 195, 59)))
+            return true;
+        background("Game details", dev);
+        panel(46, 92, 548, 301, 25, false);
+        float h = 254 + 18 * ease(ticks - start);
+        online_cover(g, server, 163, 242 - h / 2, h);
+        char info[112];
+        snprintf(info, sizeof info, "WII    /    %s    /    %s", g->year, g->category);
+        label(284, 119, 17, BLUE, info, 282);
         game_title(g->display_name);
-        label(284,219,17,INK,g->author,280);
-        snprintf(info,sizeof info,"%.2f GiB free on %s",dev->free_bytes/1073741824.,dev->id==DEV_SD?"SD":"USB");
-        label(284,251,16,BLUE,info,282);
-        label(284,276,14,MUTED,"Review space after conversion",283);
-        box(284,312,268,52,26,hit(284,312,268,52)?0x008adfff:BLUE);
-        center(418,325,20,WHITE,"Prepare download",245);
-        foot();badge(36,439,"B","Back");badge(462,439,"A","Prepare");present();
+        label(284, 219, 17, INK, g->author, 280);
+        snprintf(info, sizeof info, "%.2f GiB free on %s", dev->free_bytes / 1073741824.,
+                 dev->id == DEV_SD ? "SD" : "USB");
+        label(284, 251, 16, BLUE, info, 282);
+        label(284, 276, 14, MUTED, "Review space after conversion", 283);
+        box(284, 312, 268, 52, 26, hit(284, 312, 268, 52) ? 0x008adfff : BLUE);
+        center(418, 325, 20, WHITE, "Prepare download", 245);
+        foot();
+        badge(36, 439, "B", "Back");
+        badge(462, 439, "A", "Prepare");
+        present();
     }
 }
 
-bool ui_space(const ws_storage_t *dev,uint64_t total,uint64_t need,uint64_t margin)
+bool ui_space(const ws_storage_t *dev, uint64_t total, uint64_t need, uint64_t margin)
 {
-    bool fits=!need||need+margin<=dev->free_bytes;
-    char left[112],right[112],msg[144],subtitle[144];
-    snprintf(left,sizeof left,"%.1f MiB free",dev->free_bytes/1048576.);
-    snprintf(right,sizeof right,"%.1f MiB to write",need/1048576.);
-    snprintf(subtitle,sizeof subtitle,"%s   /   %.1f MiB total   /   %.1f MiB already on drive",
-             dev->id==DEV_SD?"SD":"USB",total/1048576.,(total-need)/1048576.);
-    if(fits)snprintf(msg,sizeof msg,"%.1f MiB left after install",(dev->free_bytes-need)/1048576.);
-    else snprintf(msg,sizeof msg,"Free up %.1f MiB in Manage installed",(need+margin-dev->free_bytes)/1048576.+.05);
-    for(;;){
-        ws_button_t b=ui_poll_button();
-        if(b==BTN_HOME||b==BTN_B||(b==BTN_A&&hit(0,421,160,59))) return false;
-        if(b==BTN_A&&(!pointing()||hit(155,319,330,54)||hit(442,421,198,59)))return fits;
-        background("Storage check",dev);
-        panel(48,100,544,292,22,false);
-        center(320,125,22,INK,subtitle,512);
-        label(86,186,16,MUTED,left,214);
-        center(460,186,16,BLUE,right,211);
-        box(86,218,468,14,7,0xd7e9f8ff);
-        float fill=dev->free_bytes?fminf(1,(float)need/dev->free_bytes):1;
-        if(fill>.01f)box(86,218,468*fill,14,7,fits?AQUA:RED);
-        center(320,251,20,fits?INK:RED,msg,516);
-        center(320,283,15,MUTED,"64 MiB reserved for free space",478);
-        box(155,319,330,54,24,BLUE);
-        center(320,334,19,WHITE,fits?"Confirm installation":"Back",310);
-        foot();badge(35,439,"B","Cancel");badge(471,439,"A",fits?"Install":"Back");present();
+    bool fits = !need || need + margin <= dev->free_bytes;
+    char left[112], right[112], msg[144], subtitle[144];
+    snprintf(left, sizeof left, "%.1f MiB free", dev->free_bytes / 1048576.);
+    snprintf(right, sizeof right, "%.1f MiB to write", need / 1048576.);
+    snprintf(subtitle, sizeof subtitle, "%s   /   %.1f MiB total   /   %.1f MiB already on drive",
+             dev->id == DEV_SD ? "SD" : "USB", total / 1048576., (total - need) / 1048576.);
+    if (fits)
+        snprintf(msg, sizeof msg, "%.1f MiB left after install",
+                 (dev->free_bytes - need) / 1048576.);
+    else
+        snprintf(msg, sizeof msg, "Free up %.1f MiB in Manage installed",
+                 (need + margin - dev->free_bytes) / 1048576. + .05);
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        if (b == BTN_HOME || b == BTN_B || (b == BTN_A && hit(0, 421, 160, 59)))
+            return false;
+        if (b == BTN_A && (!pointing() || hit(155, 319, 330, 54) || hit(442, 421, 198, 59)))
+            return fits;
+        background("Storage check", dev);
+        panel(48, 100, 544, 292, 22, false);
+        center(320, 125, 22, INK, subtitle, 512);
+        label(86, 186, 16, MUTED, left, 214);
+        center(460, 186, 16, BLUE, right, 211);
+        box(86, 218, 468, 14, 7, 0xd7e9f8ff);
+        float fill = dev->free_bytes ? fminf(1, (float)need / dev->free_bytes) : 1;
+        if (fill > .01f)
+            box(86, 218, 468 * fill, 14, 7, fits ? AQUA : RED);
+        center(320, 251, 20, fits ? INK : RED, msg, 516);
+        center(320, 283, 15, MUTED, "64 MiB reserved for free space", 478);
+        box(155, 319, 330, 54, 24, BLUE);
+        center(320, 334, 19, WHITE, fits ? "Confirm installation" : "Back", 310);
+        foot();
+        badge(35, 439, "B", "Cancel");
+        badge(471, 439, "A", fits ? "Install" : "Back");
+        present();
     }
 }

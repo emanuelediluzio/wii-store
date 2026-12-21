@@ -26,3 +26,4 @@ void texture(GXTexObj *tex, void *data, int w, int h, int format);
 void badge(float x, float y, const char *key, const char *text);
 void folder_icon(float x, float y, float scale);
 extern unsigned ticks;
+float text_width(const char *s, float size);

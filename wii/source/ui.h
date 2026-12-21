@@ -58,3 +58,4 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
 bool ui_online_confirm(const ws_homebrew_t *game, const ws_storage_t *dev, const char *server);
 bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev);
 #endif
+void ui_splash(const char *status, int start, int end);

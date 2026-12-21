@@ -118,7 +118,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
                         http_response_t *out)
 {
     memset(out, 0, sizeof(*out));
-    char host[128], path[512];
+    char host[128], path[768];
     uint16_t port = 80;
     if (parse_url(url, host, sizeof(host), &port, path, sizeof(path)) != 0)
         return -1;
@@ -222,7 +222,7 @@ void http_response_free(http_response_t *r)
 int http_download(const char *url, const char *dest_path, uint64_t offset,
                   uint64_t total, http_progress_cb cb, void *user)
 {
-    char host[128], path[512];
+    char host[128], path[768];
     uint16_t port = 80;
     if (parse_url(url, host, sizeof(host), &port, path, sizeof(path)) != 0)
         return -1;
@@ -306,7 +306,7 @@ int http_download(const char *url, const char *dest_path, uint64_t offset,
 
 int http_upload(const char *url, const char *file, size_t size)
 {
-    char host[128], path[512], req[1024];
+    char host[128], path[768], req[1024];
     uint16_t port;
     if (parse_url(url, host, sizeof(host), &port, path, sizeof(path))) return -1;
     FILE *fp = fopen(file, "rb");

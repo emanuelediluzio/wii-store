@@ -1,3 +1,4 @@
+#include "music.h"
 /*
  * wii-store — install games from your home library and homebrew from Open Shop
  * Channel directly to SD/USB on the Wii.
@@ -23,19 +24,25 @@
 static const char *result_text(ws_install_result_t r)
 {
     switch (r) {
-    case INST_OK:              return "Installed! Choose Play in Manage installed.";
-    case INST_NO_SPACE:        return "Not enough free space on target drive.";
-    case INST_SERVER_ERROR:    return "Server is not responding.";
-    case INST_PREPARE_FAILED:  return "Server failed to prepare the game.";
-    case INST_DOWNLOAD_FAILED: return "Download interrupted: retry to resume.";
-    case INST_CANCELLED:       return "Cancelled. Retry anytime to resume.";
+    case INST_OK:
+        return "Installed! Choose Play in Manage installed.";
+    case INST_NO_SPACE:
+        return "Not enough free space on target drive.";
+    case INST_SERVER_ERROR:
+        return "Server is not responding.";
+    case INST_PREPARE_FAILED:
+        return "Server failed to prepare the game.";
+    case INST_DOWNLOAD_FAILED:
+        return "Download interrupted: retry to resume.";
+    case INST_CANCELLED:
+        return "Cancelled. Retry anytime to resume.";
     }
     return "?";
 }
 
 static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
 {
-    char query[64] = "";
+    char query[128] = "";
     char cat_filter[32] = "";
     int cat_idx = -1; /* -1 = ALL */
     int sel = 0;
@@ -56,19 +63,24 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
             sel = 0;
             if (previous) {
                 for (int i = 0; i < cat.count; i++)
-                    if (cat.games[i].directory == previous) sel = i;
+                    if (cat.games[i].directory == previous)
+                        sel = i;
                 previous = 0;
             }
         }
         const char *preview = cfg->desktop ? cfg->server : NULL;
         int g = ui_game_list(&cat, sel, dev, query, cat_filter, preview);
-        if (g == -1) break;
+        if (g == -1)
+            break;
         if (g == -2) {
             if (query[0] || cat_filter[0]) {
                 query[0] = cat_filter[0] = 0;
                 cat_idx = -1;
-            } else if (folder > 0) { previous = folder; folder = cat.parent; }
-            else break;
+            } else if (folder > 0) {
+                previous = folder;
+                folder = cat.parent;
+            } else
+                break;
             reload = true;
             continue;
         }
@@ -78,9 +90,12 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
         }
         if (g == -4 || g == -5) {
             if (cat.cat_count) {
-                if (g == -5) cat_idx = cat_idx + 1 >= cat.cat_count ? -1 : cat_idx + 1;
-                else cat_idx = cat_idx < 0 ? cat.cat_count - 1 : cat_idx - 1;
-                snprintf(cat_filter, sizeof(cat_filter), "%s", cat_idx < 0 ? "" : cat.categories[cat_idx]);
+                if (g == -5)
+                    cat_idx = cat_idx + 1 >= cat.cat_count ? -1 : cat_idx + 1;
+                else
+                    cat_idx = cat_idx < 0 ? cat.cat_count - 1 : cat_idx - 1;
+                snprintf(cat_filter, sizeof(cat_filter), "%s",
+                         cat_idx < 0 ? "" : cat.categories[cat_idx]);
                 reload = true;
             }
             continue;
@@ -93,7 +108,8 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
             continue;
         }
         bool installed = storage_game_installed(dev, game->id);
-        if (!ui_game_detail(game, dev, installed, preview)) continue;
+        if (!ui_game_detail(game, dev, installed, preview))
+            continue;
 
         ws_install_result_t r = install_interactive(cfg->server, game, dev);
         ui_message("\n\n%s\n\nPress any button.", result_text(r));
@@ -125,13 +141,17 @@ static void online_install(const char *server, const ws_homebrew_t *row, ws_stor
         }
         ws_json_val_t *root = ws_json_parse(r.body);
         http_response_free(&r);
-        if (!root) { ui_message("Invalid server response."); return; }
+        if (!root) {
+            ui_message("Invalid server response.");
+            return;
+        }
         bool running = ws_json_u64(root, "running", 0);
         const char *message = ws_json_str(root, "message", "Unknown error");
         snprintf(game.id, sizeof game.id, "%s", ws_json_str(root, "id", ""));
         ui_message("%s\n%s\n%s", game.title, message, running ? "B   Cancel" : "");
         ws_json_free(root);
-        if (!running) break;
+        if (!running)
+            break;
         for (int i = 0; i < 20; i++) {
             if (ui_poll_button() == BTN_B) {
                 strcat(url, "/cancel");
@@ -143,7 +163,8 @@ static void online_install(const char *server, const ws_homebrew_t *row, ws_stor
             usleep(50000);
         }
     }
-    if (strlen(game.id) != 6) return;
+    if (strlen(game.id) != 6)
+        return;
     if (storage_game_installed(dev, game.id) && !ui_game_detail(&game, dev, true, server)) {
         ui_message("Kept existing installation.");
         return;
@@ -161,9 +182,9 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
         int rc = online_fetch(cfg->server, page, &filters, &rows);
         if (rc) {
             homebrew_free(&rows);
-            ui_message(rc == -2 ? "Enable Roms Games before starting desktop sharing." :
-                       rc == -3 ? "Update the desktop app to use filters." :
-                                  "Cannot load catalog. Check the computer and network.");
+            ui_message(rc == -2   ? "Enable Roms Games before starting desktop sharing."
+                       : rc == -3 ? "Update the desktop app to use filters."
+                                  : "Cannot load catalog. Check the computer and network.");
             ui_wait_button();
             return;
         }
@@ -171,18 +192,24 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
             homebrew_free(&rows);
             ui_message("Indexing games on your computer...\nB   Back");
             for (int i = 0; i < 20; ++i) {
-                if (ui_poll_button() == BTN_B) return;
+                if (ui_poll_button() == BTN_B)
+                    return;
                 usleep(50000);
             }
             continue;
         }
         for (;;) {
             int k = ui_online_list(&rows, sel, dev, page, cfg->server, &filters);
-            if (k == -1 || k == -2) { homebrew_free(&rows); return; }
+            if (k == -1 || k == -2) {
+                homebrew_free(&rows);
+                return;
+            }
             if (k == -3 || k == -6) {
-                bool apply = k == -3 ? ui_input_text("Search by title", filters.query, sizeof filters.query)
-                                     : ui_filters(&filters, dev);
-                if (!apply) continue;
+                bool apply =
+                    k == -3 ? ui_input_text("Search by title", filters.query, sizeof filters.query)
+                            : ui_filters(&filters, dev);
+                if (!apply)
+                    continue;
                 page = 1;
                 sel = 0;
                 break;
@@ -192,9 +219,11 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                 sel = 0;
                 break;
             }
-            if (k < 0 || k >= rows.count) continue;
+            if (k < 0 || k >= rows.count)
+                continue;
             sel = k;
-            if (!ui_online_confirm(&rows.apps[k], dev, cfg->server)) continue;
+            if (!ui_online_confirm(&rows.apps[k], dev, cfg->server))
+                continue;
             online_install(cfg->server, &rows.apps[k], dev);
             ui_wait_button();
         }
@@ -204,7 +233,7 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
 
 static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
 {
-    char query[64] = "";
+    char query[128] = "";
     char cat_filter[32] = "";
     int cat_idx = -1;
     int sel = 0;
@@ -219,7 +248,8 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
 
     for (;;) {
         int a = ui_hb_list(&hb, sel, dev, query, cat_filter, cfg->server);
-        if (a == -1 || a == -2) break;
+        if (a == -1 || a == -2)
+            break;
         if (a == -3) {
             if (ui_input_text("Search homebrew", query, sizeof(query))) {
                 homebrew_free(&hb);
@@ -230,10 +260,14 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
         }
         if (a == -4 || a == -5) {
             if (hb.cat_count > 0) {
-                if (a == -5) cat_idx = cat_idx+1>=hb.cat_count ? -1 : cat_idx+1;
-                else         cat_idx = (cat_idx < 0) ? hb.cat_count - 1 : cat_idx - 1;
-                if (cat_idx >= 0) snprintf(cat_filter, sizeof(cat_filter), "%s", hb.categories[cat_idx]);
-                else cat_filter[0] = '\0';
+                if (a == -5)
+                    cat_idx = cat_idx + 1 >= hb.cat_count ? -1 : cat_idx + 1;
+                else
+                    cat_idx = (cat_idx < 0) ? hb.cat_count - 1 : cat_idx - 1;
+                if (cat_idx >= 0)
+                    snprintf(cat_filter, sizeof(cat_filter), "%s", hb.categories[cat_idx]);
+                else
+                    cat_filter[0] = '\0';
                 homebrew_free(&hb);
                 homebrew_fetch(cfg->server, query, cat_filter, &hb);
                 sel = 0;
@@ -244,8 +278,9 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
         sel = a;
         const ws_homebrew_t *app = &hb.apps[a];
         storage_refresh_free(dev);
-        if (!ui_hb_detail(app, dev, cfg->server)) continue;
-        if (app->installed_size && app->installed_size+67108864ULL>dev->free_bytes) {
+        if (!ui_hb_detail(app, dev, cfg->server))
+            continue;
+        if (app->installed_size && app->installed_size + 67108864ULL > dev->free_bytes) {
             ui_message("Not enough space. Free space in Manage installed.");
             ui_wait_button();
             continue;
@@ -254,7 +289,7 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
         int rc = homebrew_install(cfg->server, app, dev->root, ui_progress, NULL);
         storage_refresh_free(dev);
         if (rc == 0)
-            ui_message("Installed %s on %s.",app->display_name,dev->name);
+            ui_message("Installed %s on %s.", app->display_name, dev->name);
         else if (rc == -2)
             ui_message("\n\nCancelled.\n\nPress any button.");
         else
@@ -285,19 +320,22 @@ static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)
         ui_message("\n[%d/%d] %s (%s)", i + 1, q.count, g->title, g->id);
         ws_install_result_t r = install_game(cfg->server, g, dev, ui_progress, NULL);
         ui_message("\n%s", result_text(r));
-        if (r == INST_OK) catalog_dequeue(cfg->server, g->id);
-        if (r == INST_CANCELLED) break;
+        if (r == INST_OK)
+            catalog_dequeue(cfg->server, g->id);
+        if (r == INST_CANCELLED)
+            break;
     }
     catalog_free(&q);
     ui_message("\nDone. Press any button.");
     ui_wait_button();
 }
 
-static int largest_first(const void *p,const void *q)
+static int largest_first(const void *p, const void *q)
 {
-    const ws_installed_t *a=p,*b=q;
-    if(a->size_bytes==b->size_bytes) return strcmp(a->name,b->name);
-    return a->size_bytes>b->size_bytes?-1:1;
+    const ws_installed_t *a = p, *b = q;
+    if (a->size_bytes == b->size_bytes)
+        return strcmp(a->name, b->name);
+    return a->size_bytes > b->size_bytes ? -1 : 1;
 }
 
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
@@ -308,7 +346,8 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         int count = 0;
         storage_list_installed(dev, &items, &count);
 
-        if(count>1) qsort(items,count,sizeof *items,largest_first);
+        if (count > 1)
+            qsort(items, count, sizeof *items, largest_first);
         int idx = ui_installed_list(items, count, sel, dev);
         if (idx < 0) {
             free(items);
@@ -324,7 +363,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
             ui_wait_button();
         } else if (act == 7) {
             ui_message("Opening USB Loader GX...");
-            ui_message("%s",open_gx(dev));
+            ui_message("%s", open_gx(dev));
             ui_wait_button();
         } else if (act == 6) {
             ui_message("Starting %s...", cur.name);
@@ -364,19 +403,24 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 int main(void)
 {
     ui_init();
+    ui_splash("Starting Wii Store", 0, 30);
+    music_start();
+    ui_splash("Checking SD and USB", 30, 43);
 
     ws_storage_t devs[DEV_COUNT];
     if (storage_init(devs) == 0) {
         ui_message("No FAT32 SD card or USB drive found.");
         ui_wait_button();
+        music_stop();
         return 0;
     }
 
     ws_config_t cfg;
     bool online = config_load(&cfg, WS_CONFIG_PATH) == 0 && cfg.server[0];
-    if (!online) online = config_load(&cfg, WS_USB_CONFIG_PATH) == 0 && cfg.server[0];
+    if (!online)
+        online = config_load(&cfg, WS_USB_CONFIG_PATH) == 0 && cfg.server[0];
     if (online) {
-        ui_message("Connecting to network...");
+        ui_splash("Connecting to your library", 43, 61);
         online = http_init() == 0;
     }
     if (!online) {
@@ -386,9 +430,11 @@ int main(void)
     }
 
     for (;;) {
-        for(int i=0;i<DEV_COUNT;i++) storage_refresh_free(&devs[i]);
+        for (int i = 0; i < DEV_COUNT; i++)
+            storage_refresh_free(&devs[i]);
         int d = ui_select_device(devs);
-        if (d < 0) break;
+        if (d < 0)
+            break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
             run_installed(&cfg, dev);
@@ -397,18 +443,27 @@ int main(void)
 
         for (;;) {
             int mode = ui_select_mode(dev, cfg.desktop);
-            if (mode == -2) break;
-            if (mode < 0) goto out;
-            if (mode == 5) continue;
-            if (mode == 4)      run_online(&cfg, dev);
-            else if (mode == 0)      run_games(&cfg, dev);
-            else if (mode == 1) run_queue(&cfg, dev);
-            else if (mode == 2) run_homebrew(&cfg, dev);
-            else                run_installed(&cfg, dev);
+            if (mode == -2)
+                break;
+            if (mode < 0)
+                goto out;
+            if (mode == 5)
+                continue;
+            if (mode == 4)
+                run_online(&cfg, dev);
+            else if (mode == 0)
+                run_games(&cfg, dev);
+            else if (mode == 1)
+                run_queue(&cfg, dev);
+            else if (mode == 2)
+                run_homebrew(&cfg, dev);
+            else
+                run_installed(&cfg, dev);
         }
     }
 
 out:
+    music_stop();
     artwork_shutdown();
     storage_shutdown();
     return 0;

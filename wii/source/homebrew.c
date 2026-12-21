@@ -40,7 +40,7 @@ static void mkdir_parents(const char *file_path)
 static int fetch_page(const char *server, unsigned page, const ws_filters_t *filters, const char *query,
                    const char *category, ws_hb_catalog_t *out)
 {
-    char q_enc[192] = "", c_enc[96] = "", url[512];
+    char q_enc[384] = "", c_enc[96] = "", url[768];
     if (query && query[0]) url_encode(query, q_enc, sizeof(q_enc));
     if (category && category[0]) url_encode(category, c_enc, sizeof(c_enc));
 
@@ -127,7 +127,7 @@ void homebrew_free(ws_hb_catalog_t *c)
 int homebrew_install(const char *server, const ws_homebrew_t *hb,
                      const char *root, http_progress_cb cb, void *user)
 {
-    char url[512];
+    char url[768];
     snprintf(url, sizeof(url), "%s/api/v1/homebrew/%s/files", server, hb->name);
 
     http_response_t r;
