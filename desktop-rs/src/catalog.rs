@@ -8,81 +8,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const BASE: &str = "https://www.romsgames.net";
-type Entries = Vec<(String, String)>;
-pub(crate) type ResultPage = Result<Entries, String>;
-
-fn entries(html: &str) -> Entries {
-    html.split("<a href=\"/nintendo-wii-rom-")
-        .skip(1)
-        .filter_map(|s| {
-            let (slug, rest) = s.split_once("/\"")?;
-            if slug.is_empty() || !slug.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
-                return None;
-            }
-            let card = rest.split_once("</a>")?.0;
-            let title = card.split_once("alt=\"")?.1.split_once('"')?.0;
-            let title = title
-                .replace("&amp;", "&")
-                .replace("&#39;", "'")
-                .replace("&quot;", "\"");
-            Some((title, format!("{BASE}/nintendo-wii-rom-{slug}/")))
-        })
-        .take(100)
-        .collect()
-}
-
-pub(crate) fn fetch(page: u32, query: &str) -> ResultPage {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(12)))
-        .build()
-        .into();
-    let url = if query.is_empty() {
-        format!("{BASE}/roms/nintendo-wii/?page={page}&sort=popularity")
-    } else {
-        let q = form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
-        format!("{BASE}/search/?q={q}&page={page}")
-    };
-    let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
-    let html = response
-        .body_mut()
-        .with_config()
-        .limit(2_000_000)
-        .read_to_string()
-        .map_err(|e| e.to_string())?;
-    let titles = entries(&html);
-    if titles.is_empty() {
-        Err("No titles found on this page.".into())
-    } else {
-        Ok(titles)
-    }
-}
-
-#[test]
-fn accepts_only_local_title_links() {
-    let list = entries(
-        r#"<a href="/nintendo-wii-rom-a-b/"><img alt="A &amp; B"></a><a href="/nintendo-wii-rom-../evil/"><img alt="bad"></a>"#,
-    );
-    assert_eq!(
-        list,
-        vec![("A & B".to_string(), format!("{BASE}/nintendo-wii-rom-a-b/"))]
-    );
-}
-
-#[test]
-#[ignore = "requires live catalog"]
-fn live_page() {
-    assert!(fetch(1, "").unwrap().len() > 1);
-    assert!(fetch(1, "Wii Play")
-        .unwrap()
-        .iter()
-        .any(|(title, _)| title == "Wii Play"));
-}
-
 #[derive(Default)]
 pub struct Online {
     pub enabled: bool,
-    rows: Mutex<Vec<(String, String, String)>>,
+
     job: Mutex<Job>,
 }
 #[derive(Default)]
@@ -101,27 +30,8 @@ impl Online {
         }
     }
     pub fn page(&self, query: &str) -> Result<Value, String> {
-        let mut page = 1;
-        let mut search = String::new();
-        for (k, v) in form_urlencoded::parse(query.as_bytes()) {
-            match k.as_ref() {
-                "page" => page = v.parse::<u32>().unwrap_or(1).clamp(1, 100),
-                "q" => search = v.chars().take(64).collect(),
-                _ => {}
-            }
-        }
-        let entries = fetch(page, &search)?;
-        let mut rows = self.rows.lock().unwrap();
-        rows.clear();
-        let mut apps = Vec::new();
-        for (title, url) in entries {
-            let token = uuid::Uuid::new_v4().simple().to_string()[..24].to_string();
-            apps.push(json!({"name":token,"display_name":title,"category":"Wii"}));
-            rows.push((token, title, url));
-        }
-        Ok(json!({"apps":apps}))
+        crate::browse::response(query, false)
     }
-
     pub fn status(&self, token: &str) -> Option<Value> {
         let job = self.job.lock().unwrap();
         (job.token == token && !token.is_empty())
@@ -138,17 +48,13 @@ impl Online {
     }
 
     pub fn start(session: Arc<Session>, key: &str) -> bool {
-        let Some((token, title, url)) = session
-            .online
-            .rows
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|r| r.0 == key)
-            .cloned()
-        else {
+        let Some(card) = crate::browse::lookup(key) else {
             return false;
         };
+        if !card.url.starts_with("https://www.romsgames.net/") {
+            return false;
+        }
+        let (token, title, url) = (card.token, card.title, card.url);
         let mut job = session.online.job.lock().unwrap();
         if job.running {
             return false;
@@ -195,7 +101,7 @@ fn progress(s: &Session, msg: String) -> io::Result<()> {
     Ok(())
 }
 
-fn download(
+pub(crate) fn download(
     s: &Session,
     url: &str,
     title: &str,

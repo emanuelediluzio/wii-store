@@ -175,7 +175,10 @@ static void scan_installed_folder(const char *parent, const char *platform,
             if (!strcasecmp(e->d_name, "wii-store")) continue;
             char executable[280];
             snprintf(executable, sizeof executable, "%s/boot.dol", full);
-            if (stat(executable, &st) || !S_ISREG(st.st_mode)) continue;
+            if (stat(executable, &st) || !S_ISREG(st.st_mode)) {
+                snprintf(executable, sizeof executable, "%s/boot.elf", full);
+                if (stat(executable, &st) || !S_ISREG(st.st_mode)) continue;
+            }
         }
         if (*cnt == *cap) {
             int ncap = *cap ? *cap * 2 : 16;

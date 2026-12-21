@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 #include <wiiuse/wpad.h>
 
@@ -288,18 +289,20 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
     }
 }
 
+__asm__(".pushsection .rodata\n.balign 32\n.global store_logo\nstore_logo:\n.incbin "
+        "\"../assets/logo.rgb5a3\"\n.popsection");
+extern unsigned char store_logo[];
+
 void ui_splash(const char *status, int start, int end)
 {
+    GXTexObj logo;
+    texture(&logo, store_logo, 128, 128, GX_TF_RGB5A3);
     for (int t = start; t < end; t++) {
         background(NULL, NULL);
         box(0, 0, 640, 65, 0, 0xf2fbffff);
-        for (int i = 0; i < 4; i++) {
-            int delay = t - i * 4;
-            if (delay < 0)
-                continue;
-            float y = 123 + 49 * (i / 2) + 27 * (1 - ease(delay));
-            box(275 + 49 * (i % 2), y, 41, 41, 12, i == 1 ? AQUA : BLUE);
-        }
+        float size = 84 + 36 * ease(t);
+        float y = 159 - 3 * sinf(t * .10f);
+        picture(&logo, 320 - size / 2, y - size / 2, size, size, WHITE);
         center(320, 232, 42, INK, "Wii Store", 400);
         center(320, 315, 18, MUTED, status, 500);
         for (int i = 0; i < 3; i++)
@@ -742,7 +745,14 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     int actions[6] = {6, 1, desktop ? 4 : 2, 5, 3};
     int count = desktop ? 5 : 4;
     if (!item->id[0]) {
-        if (strcmp(item->platform, "app")) {
+        if (!strcmp(item->platform, "app")) {
+            char path[280];
+            snprintf(path, sizeof path, "%s/boot.dol", item->path);
+            if (access(path, F_OK) != 0) {
+                options[0] = "Back (open ELF in Homebrew Channel)";
+                actions[0] = 0;
+            }
+        } else {
             options[0] = "Back";
             actions[0] = 0;
         }

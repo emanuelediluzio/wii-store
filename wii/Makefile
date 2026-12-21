@@ -69,6 +69,7 @@ $(OUTPUT).dol: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
 paint.o: ../assets/nunito.ia4
 music.o: ../assets/menu.pcm
+ui.o: ../assets/logo.rgb5a3
 $(OFILES_SOURCES) : $(HFILES)
 
 -include $(DEPENDS)

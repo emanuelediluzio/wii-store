@@ -31,6 +31,14 @@ fn split_wbfs_and_ignore_unselected_files() {
     assert_eq!(g.platform, "wii");
     assert_eq!(g.parts[1].name, "ABCE01.wbf1");
     assert_eq!(g.parts[1].size, 3);
+    let output = tempfile::tempdir().unwrap();
+    let dest = preview::export(output.path(), g).unwrap();
+    assert_eq!(fs::read(dest.join("ABCE01.wbf1")).unwrap(), [1, 2, 3]);
+    assert!(preview::export(output.path(), g).is_err());
+    assert_eq!(
+        library::scan(&[output.path().into()]).games["ABCE01"].size,
+        g.size
+    );
 }
 
 #[test]

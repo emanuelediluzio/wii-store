@@ -1,9 +1,11 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod browse;
 mod catalog;
 mod covers;
 mod library;
 mod preview;
 mod server;
+mod shop;
 use eframe::egui;
 use server::Session;
 use std::{
@@ -70,8 +72,14 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        let blue = egui::Color32::from_rgb(82, 196, 255);
-        egui::CentralPanel::default().show(ctx, |ui| self.panel(ui, ctx, blue));
+        let blue = egui::Color32::from_rgb(0, 102, 190);
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .inner_margin(18)
+                    .fill(egui::Color32::from_rgb(233, 246, 255)),
+            )
+            .show(ctx, |ui| self.panel(ui, ctx, blue));
     }
 }
 impl App {
@@ -80,7 +88,7 @@ impl App {
         ui.add_space(8.);
         ui.horizontal(|ui| {
             ui.heading(egui::RichText::new("Wii Store").size(30.).strong());
-            self.preview.button(ui);
+            self.preview.tabs(ui);
 
             ui.label(
                 egui::RichText::new(if self.active.is_some() {
@@ -92,6 +100,10 @@ impl App {
             );
         });
         ui.separator();
+        self.preview.transfer(ui);
+        if self.preview.store(ui, &self.home, &self.roots) {
+            return;
+        }
         if let Some((session, server)) = self.active.clone() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
             ui.label("Use this server address in apps/wii-store/config.ini on SD or USB");
@@ -120,7 +132,7 @@ impl App {
             ui.heading(format!("Library  ·  {} games", games.len()));
             ui.weak("Stop and restart sharing to rescan or change folders.");
             if session.online.enabled {
-                ui.label("Roms Games enabled · Select a title in Game library on your Wii.");
+                ui.label("Roms Games Shop enabled on your Wii.");
             }
             if games.is_empty() && !session.online.enabled {
                 ui.label("No supported images found. Check the folders and disc headers.");
@@ -197,7 +209,7 @@ impl App {
                         }
                     });
             });
-            ui.checkbox(&mut self.online, "Enable Roms Games on the Wii");
+            ui.checkbox(&mut self.online, "Enable Roms Games Shop on the Wii");
             if self.online {
                 ui.weak("Downloads use temporary disk space. Only download titles you have rights to use.");
             }
@@ -207,7 +219,7 @@ impl App {
                 .add_enabled(
                     self.online || !self.roots.is_empty(),
                     egui::Button::new(
-                        egui::RichText::new("Start sharing").color(egui::Color32::BLACK),
+                        egui::RichText::new("Start sharing").color(egui::Color32::WHITE),
                     )
                     .fill(blue)
                     .min_size(egui::vec2(156., 36.)),
@@ -227,7 +239,8 @@ impl App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760., 620.])
+            .with_inner_size([1050., 790.])
+            .with_min_inner_size([915., 670.])
             .with_drag_and_drop(false),
         ..Default::default()
     };
@@ -235,7 +248,7 @@ fn main() -> eframe::Result {
         "Wii Store",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            cc.egui_ctx.set_visuals(egui::Visuals::light());
             Ok(Box::new(App::new(
                 dirs::data_local_dir()
                     .expect("No app data directory")

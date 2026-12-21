@@ -48,6 +48,35 @@ impl Session {
             return req.respond(Response::empty(404));
         }
         let method = req.method().as_str().to_owned();
+        if method == "GET" {
+            if let ["homebrew", rest @ ..] = route {
+                if rest.is_empty() {
+                    for _ in 0..200 {
+                        if !matches!(crate::browse::snapshot(true), Ok(None)) {
+                            break;
+                        }
+                        thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                }
+                return crate::shop::serve(req, rest, query);
+            }
+            if let ["online", key, "art"] = route {
+                if let Some(card) = crate::browse::lookup(key) {
+                    if !self.online.enabled && card.url.starts_with("https:") {
+                        return req.respond(Response::empty(403));
+                    }
+                    return match crate::browse::image(&card) {
+                        Some(bytes) if !bytes.is_empty() => req.respond(
+                            Response::from_data(bytes.as_ref().clone())
+                                .with_chunked_threshold(usize::MAX),
+                        ),
+                        Some(_) => req.respond(Response::empty(404)),
+                        None => req.respond(Response::empty(202)),
+                    };
+                }
+                return req.respond(Response::empty(404));
+            }
+        }
         if route.first() == Some(&"online") {
             if !self.online.enabled {
                 return req.respond(Response::empty(403));
@@ -205,7 +234,7 @@ impl Session {
     }
 }
 
-fn reply(req: Request, data: serde_json::Value) -> io::Result<()> {
+pub(crate) fn reply(req: Request, data: serde_json::Value) -> io::Result<()> {
     req.respond(
         Response::from_string(data.to_string())
             .with_header("Content-Type: application/json".parse::<Header>().unwrap())
