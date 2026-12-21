@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod catalog;
 mod covers;
 mod library;
 mod server;
@@ -12,6 +13,7 @@ use std::{
 };
 
 struct App {
+    external: catalog::Catalog,
     home: PathBuf,
     roots: Vec<PathBuf>,
     ip: IpAddr,
@@ -31,6 +33,7 @@ impl App {
             .filter(|s| uuid::Uuid::parse_str(s).is_ok())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
         Self {
+            external: Default::default(),
             home,
             roots,
             key,
@@ -73,6 +76,7 @@ impl App {
         ui.add_space(8.);
         ui.horizontal(|ui| {
             ui.heading(egui::RichText::new("Wii Store").size(30.).strong());
+            self.external.show(ui);
             ui.label(
                 egui::RichText::new(if self.active.is_some() {
                     "●  SHARING"
@@ -85,7 +89,7 @@ impl App {
         ui.separator();
         if let Some((session, server)) = self.active.clone() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
-            ui.label("Use this server address in sd:/apps/wii-store/config.ini");
+            ui.label("Use this server address in apps/wii-store/config.ini on SD or USB");
             ui.monospace(self.url());
             let mut stop = false;
             ui.horizontal(|ui| {
