@@ -24,7 +24,8 @@ fn split_wbfs_and_ignore_unselected_files() {
     fs::write(&path, header).unwrap();
     fs::write(tmp.path().join("other.iso"), image(true)).unwrap();
     fs::write(path.with_extension("wbf1"), [1, 2, 3]).unwrap();
-    let games = library::scan(&[path]);
+    assert!(library::scan(&[path]).games.is_empty());
+    let games = library::scan(&[tmp.path().into()]).games;
     assert_eq!(games.len(), 1);
     let g = &games["ABCE01"];
     assert_eq!(g.platform, "wii");
@@ -36,8 +37,14 @@ fn split_wbfs_and_ignore_unselected_files() {
 fn library_range_and_versioned_saves() {
     let tmp = tempfile::tempdir().unwrap();
     let disc = image(true);
-    fs::write(tmp.path().join("disc.iso"), &disc).unwrap();
+    fs::create_dir(tmp.path().join("GameCube")).unwrap();
+    fs::write(tmp.path().join("GameCube/disc.iso"), &disc).unwrap();
+    fs::create_dir(tmp.path().join("Empty")).unwrap();
+    image::RgbImage::new(160, 224)
+        .save(tmp.path().join("ABCE01.png"))
+        .unwrap();
     let session = Arc::new(Session {
+        covers: covers::Covers::new(tmp.path().into()),
         games: Mutex::new(library::scan(&[tmp.path().into()])),
         key: "test".into(),
         saves: tmp.path().join("backups"),
@@ -77,6 +84,29 @@ fn library_range_and_versioned_saves() {
     );
     let json: serde_json::Value = serde_json::from_slice(&list).unwrap();
     assert_eq!(json["games"][0]["id"], "ABCE01");
+    let folder = |n| {
+        let bytes = request(
+            "GET",
+            &format!("test/api/v1/games?folder={n}"),
+            "",
+            &[],
+            200,
+        );
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+    };
+    assert_eq!(folder(0)["games"][0]["directory"], 1);
+    assert_eq!(folder(1)["games"][1]["title"], "GameCube");
+    assert_eq!(folder(2)["games"], serde_json::json!([]));
+    assert_eq!(folder(3)["parent"], 1);
+    assert_eq!(folder(3)["games"][0]["id"], "ABCE01");
+    request("GET", "test/api/v1/games?folder=..", "", &[], 404);
+    request("GET", "test/api/v1/covers/BAD.png", "", &[], 404);
+    let rgb = request("GET", "test/api/v1/covers/ABCE01.rgb", "", &[], 200);
+    assert_eq!(rgb.len(), 176 * 240 * 3);
+    assert_eq!(
+        &request("GET", "test/api/v1/covers/ABCE01.png", "", &[], 200)[..4],
+        b"\x89PNG"
+    );
     let file = "test/api/v1/files/ABCE01/game.iso";
     assert_eq!(
         request("GET", file, "Range: bytes=12-\r\n", &[], 206),

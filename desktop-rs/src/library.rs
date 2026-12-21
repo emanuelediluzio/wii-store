@@ -10,7 +10,26 @@ use std::{
 use tempfile::TempDir;
 use walkdir::WalkDir;
 
-pub type Library = BTreeMap<String, Game>;
+#[derive(Default)]
+pub struct Library {
+    pub games: BTreeMap<String, Game>,
+    pub folders: Vec<Folder>,
+}
+
+#[derive(Default)]
+pub struct Folder {
+    pub name: String,
+    pub parent: usize,
+}
+
+impl Library {
+    pub fn within(&self, mut child: usize, ancestor: usize) -> bool {
+        while child > ancestor {
+            child = self.folders[child].parent;
+        }
+        child == ancestor
+    }
+}
 
 #[derive(Clone, Serialize)]
 pub struct Part {
@@ -24,6 +43,7 @@ pub struct Part {
 
 #[derive(Clone, Serialize)]
 pub struct Game {
+    pub folder: usize,
     pub id: String,
     pub title: String,
     pub platform: &'static str,
@@ -40,22 +60,40 @@ pub struct Game {
 }
 
 pub fn scan(roots: &[PathBuf]) -> Library {
-    let mut games = Library::new();
+    let mut library = Library::default();
+    library.folders.push(Folder {
+        name: "Shared folders".into(),
+        parent: 0,
+    });
     for root in roots {
+        if !root.is_dir() || root.is_symlink() {
+            continue;
+        }
+        let mut stack = vec![0];
         for entry in WalkDir::new(root)
             .follow_root_links(false)
+            .sort_by_file_name()
             .into_iter()
             .flatten()
         {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            if let Some(game) = inspect(entry.path()) {
-                games.entry(game.id.clone()).or_insert(game);
+            stack.truncate(entry.depth() + 1);
+            let parent = *stack.last().unwrap();
+            if entry.file_type().is_dir() {
+                let name = entry
+                    .file_name()
+                    .to_string_lossy()
+                    .replace(char::is_control, " ");
+                stack.push(library.folders.len());
+                library.folders.push(Folder { name, parent });
+            } else if entry.file_type().is_file() {
+                if let Some(mut game) = inspect(entry.path()) {
+                    game.folder = parent;
+                    library.games.entry(game.id.clone()).or_insert(game);
+                }
             }
         }
     }
-    games
+    library
 }
 
 fn inspect(path: &Path) -> Option<Game> {
@@ -92,6 +130,7 @@ fn inspect(path: &Path) -> Option<Game> {
         return None;
     };
     let mut game = Game {
+        folder: 0,
         id: id.clone(),
         title: if title.is_empty() { id } else { title },
         platform,

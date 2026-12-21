@@ -11,6 +11,7 @@ use std::{
 use tiny_http::{Header, Request, Response, Server};
 
 pub struct Session {
+    pub covers: crate::covers::Covers,
     pub games: Mutex<Library>,
     pub key: String,
     pub saves: PathBuf,
@@ -51,26 +52,63 @@ impl Session {
                 .into_owned()
                 .collect();
             let q = params.get("q").cloned().unwrap_or_default().to_lowercase();
-            let games = self.games.lock().unwrap();
-            let list:Vec<_>=games.values().filter(|g|{
-                (g.title.to_lowercase().contains(&q)||g.id.to_lowercase().contains(&q))
-                && params.get("category").is_none_or(|c|c.is_empty()||c==g.category)
-            }).map(|g|json!({"id":g.id,"title":g.title,"platform":g.platform,"category":g.category,"size":g.size,"state":g.state})).collect();
-            let data = json!({"categories":["Wii","GameCube"],"games":list});
-            drop(games);
+            let library = self.games.lock().unwrap();
+            let folder = match params.get("folder") {
+                Some(s) => match s.parse::<usize>() {
+                    Ok(n) if n < library.folders.len() => Some(n),
+                    _ => return req.respond(Response::empty(404)),
+                },
+                None => None, // Flat catalog for older clients.
+            };
+            let category = params.get("category").map_or("", String::as_str);
+            let mut list = Vec::new();
+            if let Some(parent) = folder.filter(|_| q.is_empty() && category.is_empty()) {
+                for (idx, child) in library.folders.iter().enumerate().skip(1) {
+                    if child.parent == parent {
+                        list.push(json!({"title":child.name,"directory":idx}));
+                    }
+                }
+            }
+            for g in library.games.values() {
+                let visible = folder.is_none_or(|f| {
+                    if q.is_empty() && category.is_empty() {
+                        g.folder == f
+                    } else {
+                        library.within(g.folder, f)
+                    }
+                });
+                if visible
+                    && (category.is_empty() || category == g.category)
+                    && (g.title.to_lowercase().contains(&q) || g.id.to_lowercase().contains(&q))
+                {
+                    list.push(json!({"id":g.id,"title":g.title,"platform":g.platform,"category":g.category,"size":g.size,"state":g.state}));
+                }
+            }
+            let current = &library.folders[folder.unwrap_or_default()];
+            let data = json!({"folderName":current.name,"parent":current.parent,"categories":["Wii","GameCube"],"games":list});
+            drop(library);
             return reply(req, data);
+        }
+        if let ("GET", ["covers", file]) = (method.as_str(), route) {
+            let Some((id, ext)) = file.split_once('.') else {
+                return req.respond(Response::empty(404));
+            };
+            if !self.games.lock().unwrap().games.contains_key(id) || !matches!(ext, "png" | "rgb") {
+                return req.respond(Response::empty(404));
+            }
+            return self.covers.serve(req, id, ext, query == "refresh=1");
         }
         let Some(id) = route.get(1 + usize::from(route.first() == Some(&"saves"))) else {
             return req.respond(Response::empty(404));
         };
-        let Some(game) = self.games.lock().unwrap().get(*id).cloned() else {
+        let Some(game) = self.games.lock().unwrap().games.get(*id).cloned() else {
             return req.respond(Response::empty(404));
         };
         match (method.as_str(), route) {
             ("GET", ["games", _]) => reply(req, json!(game)),
             ("POST", ["games", _, "prepare"]) => {
                 let mut games = self.games.lock().unwrap();
-                let g = games.get_mut(*id).unwrap();
+                let g = games.games.get_mut(*id).unwrap();
                 if matches!(g.state, "not_prepared" | "error") {
                     g.state = "preparing";
                     let mut job = g.clone();
@@ -80,7 +118,12 @@ impl Session {
                             job.error = e.to_string();
                             job.state = "error";
                         }
-                        shared.games.lock().unwrap().insert(job.id.clone(), job);
+                        shared
+                            .games
+                            .lock()
+                            .unwrap()
+                            .games
+                            .insert(job.id.clone(), job);
                     });
                 }
                 drop(games);

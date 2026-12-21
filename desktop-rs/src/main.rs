@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod covers;
 mod library;
 mod server;
 use eframe::egui;
@@ -20,10 +21,11 @@ struct App {
 }
 impl App {
     fn new(home: PathBuf) -> Self {
-        let roots = fs::read(home.join("folders.json"))
+        let mut roots: Vec<PathBuf> = fs::read(home.join("folders.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        roots.retain(|p| p.is_dir());
         let key = fs::read_to_string(home.join("key"))
             .ok()
             .filter(|s| uuid::Uuid::parse_str(s).is_ok())
@@ -46,6 +48,7 @@ impl App {
         fs::write(self.home.join("key"), &self.key)?;
         let games = library::scan(&self.roots);
         let session = Session {
+            covers: covers::Covers::new(self.home.join("covers-3d")),
             games: Mutex::new(games),
             key: self.key.clone(),
             saves: self.home.join("saves"),
@@ -103,7 +106,8 @@ impl App {
             ui.colored_label(blue, session.event.lock().unwrap().as_str());
             ui.label(format!("Save backups: {}", session.saves.display()));
             ui.separator();
-            let games = session.games.lock().unwrap();
+            let catalog = session.games.lock().unwrap();
+            let games = &catalog.games;
             ui.heading(format!("Library  ·  {} games", games.len()));
             ui.weak("Stop and restart sharing to rescan or change folders.");
             if games.is_empty() {
@@ -130,7 +134,7 @@ impl App {
                         }
                     }
                 });
-            drop(games);
+            drop(catalog);
             if stop {
                 for _ in 0..4 {
                     server.unblock();
@@ -140,31 +144,17 @@ impl App {
             }
         } else {
             ui.heading("Share your library");
-            ui.label("Drop folders or disc images here, or choose them below.");
-            ui.weak("Folders include subfolders. Only supported game images appear on Wii.");
-            let mut additions: Vec<_> = ctx.input(|i| {
-                i.raw
-                    .dropped_files
-                    .iter()
-                    .filter_map(|f| f.path.clone())
-                    .collect()
-            });
-            ui.horizontal(|ui| {
-                if ui.button("＋ Add folder").clicked() {
-                    additions.extend(rfd::FileDialog::new().pick_folder())
-                }
-                if ui.button("Add images").clicked() {
-                    additions.extend(
-                        rfd::FileDialog::new()
-                            .add_filter("Disc images", &["wbfs", "iso", "rvz"])
-                            .pick_files()
-                            .unwrap_or_default(),
-                    )
-                }
-            });
-            for path in additions {
-                if !self.roots.contains(&path) {
-                    self.roots.push(path)
+            ui.label("Choose the folders your Wii can browse. Select games on the console.");
+            ui.weak("Subfolders are included. Only folders and supported games are visible.");
+            if ui.button("Choose folders…").clicked() {
+                for path in rfd::FileDialog::new()
+                    .set_title("Share folders with your Wii")
+                    .pick_folders()
+                    .unwrap_or_default()
+                {
+                    if path.is_dir() && !self.roots.contains(&path) {
+                        self.roots.push(path);
+                    }
                 }
             }
             egui::ScrollArea::vertical()
@@ -194,6 +184,7 @@ impl App {
                         }
                     });
             });
+            ui.weak("Cover lookups send game IDs to GameTDB.");
             ui.weak("Use a trusted private network. Anyone with the address can read games and saves and add backups.");
             if ui
                 .add_enabled(
@@ -220,7 +211,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([760., 620.])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(false),
         ..Default::default()
     };
     eframe::run_native(
