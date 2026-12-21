@@ -66,6 +66,10 @@ The computer and Wii must be able to reach each other on the same trusted networ
 | ![Selecting Wii Play](assets/screenshots/play-selection.jpg) | ![Resumed download progress](assets/screenshots/play-online.jpg) |
 | **Write the converted WBFS** | **Finish installation** |
 | ![WBFS transfer](assets/screenshots/play-transfer.jpg) | ![Install confirmation](assets/screenshots/play-success.jpg) |
+| **Switch the shop to GameCube** | **Browse GameCube titles** |
+| ![Console filter set to GameCube](assets/screenshots/shop-console.jpg) | ![GameCube catalog with covers](assets/screenshots/shop-gamecube.jpg) |
+| **GameCube game details** | **Wii catalog in the same shop** |
+| ![GameCube game details](assets/screenshots/shop-gamecube-details.jpg) | ![Wii catalog grid](assets/screenshots/shop-wii.jpg) |
 
 **Shared folders** uses the directories selected in the desktop app. **Roms Games** is optional. Only download titles you have permission to use. Check **Enable Roms Games on the Wii** before starting sharing. You can leave the folder list empty in this mode. The desktop **Roms Games Shop** tab switches between Wii and GameCube catalogs, supports search and filters, and can download either kind of game straight into a folder you choose. Neither app opens a browser.
 
