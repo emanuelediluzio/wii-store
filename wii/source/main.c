@@ -253,6 +253,7 @@ int main(void)
 
     ws_config_t cfg;
     bool online = config_load(&cfg, WS_CONFIG_PATH) == 0 && cfg.server[0];
+    if (!online) online = config_load(&cfg, WS_USB_CONFIG_PATH) == 0 && cfg.server[0];
     if (online) {
         ui_message("Connecting to network...");
         online = http_init() == 0;

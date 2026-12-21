@@ -1,10 +1,12 @@
 #include <gccore.h>
+#include <ogc/ipc.h>
 #include <wiiuse/wpad.h>
 #include <ogc/machine/processor.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "artwork.h"
 #include "play.h"
 
@@ -48,6 +50,14 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
             if (!isalnum((unsigned char)game->id[i])) return "Invalid game ID.";
         if (!storage_game_installed(dev, game->id)) return "Game file missing. Reinstall first.";
         strcpy(path, "sd:/apps/usbloader_gx/boot.dol");
+    }
+    /* GX r1283 fails during initialization under Dolphin, even standalone. */
+    if (!app || !strcasecmp(game->name, "usbloader_gx")) {
+        int fd = IOS_Open("/dev/dolphin", 0);
+        if (fd >= 0) {
+            IOS_Close(fd);
+            return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
+        }
     }
     FILE *f = fopen(path, "rb");
     if (!app && !f && dev->id == DEV_USB) {

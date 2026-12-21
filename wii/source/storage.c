@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -23,14 +24,16 @@ int storage_init(ws_storage_t devs[DEV_COUNT])
         devs[i].root = roots[i];
         devs[i].mounted = false;
         devs[i].free_bytes = 0;
-        /* TODO: i dischi USB lenti si svegliano tardi: riprovare per ~10 s.
-         * TODO: USB Loader GX supporta anche partizioni NTFS/ext2 e WBFS
-         *       "pure": qui solo FAT32 (libfat). Valutare libntfs. */
-        if (iface[i]->startup() && iface[i]->isInserted() &&
-            fatMountSimple(names[i], iface[i])) {
+        /* Give a slow USB drive time to spin up when it is the only drive. */
+        int attempts = i == DEV_USB && !n ? 10 : 1;
+        for (int attempt = 0; attempt < attempts; ++attempt) {
+            if (attempt) usleep(500000);
+            if (!iface[i]->startup() || !iface[i]->isInserted() ||
+                !fatMountSimple(names[i], iface[i])) continue;
             devs[i].mounted = true;
             storage_refresh_free(&devs[i]);
             n++;
+            break;
         }
     }
     return n;
@@ -156,6 +159,12 @@ static void scan_installed_folder(const char *parent, const char *platform,
         struct stat st;
         if (stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
 
+        if (!strcmp(platform, "app")) {
+            if (!strcasecmp(e->d_name, "wii-store")) continue;
+            char executable[280];
+            snprintf(executable, sizeof executable, "%s/boot.dol", full);
+            if (stat(executable, &st) || !S_ISREG(st.st_mode)) continue;
+        }
         if (*cnt == *cap) {
             int ncap = *cap ? *cap * 2 : 16;
             ws_installed_t *na = realloc(*arr, (size_t)ncap * sizeof(*na));

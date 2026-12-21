@@ -247,9 +247,10 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
 {
     for (;;) {
         ws_button_t b = ui_poll_button();
-        int top = 240 - count * 31, hover = -1;
+        int step = count > 4 ? 58 : 62;
+        int top = (count > 4 ? 254 : 240) - count * step / 2, hover = -1;
         for (int i = 0; i < count; i++)
-            if (hit(94, top + i * 62, 452, 50))
+            if (hit(94, top + i * step, 452, 50))
                 hover = i;
         if (hover >= 0)
             selected = hover;
@@ -268,7 +269,7 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
         background("Menu", dev);
         center(320, 73, 23, INK, title, 562);
         for (int i = 0; i < count; i++) {
-            int y = top + i * 62;
+            int y = top + i * step;
             panel(94, y, 452, 50, 16, i == selected);
             center(320, y + 13, 20, danger && i == count - 1 ? RED : INK, labels[i], 428);
         }

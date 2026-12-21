@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 #define WS_CONFIG_PATH "sd:/apps/wii-store/config.ini"
+#define WS_USB_CONFIG_PATH "usb:/apps/wii-store/config.ini"
 
 typedef struct {
     bool desktop;
