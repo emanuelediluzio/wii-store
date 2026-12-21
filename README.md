@@ -72,6 +72,7 @@ python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 | GET  | `/api/v1/homebrew/<slug>/files` | downloads & extracts OSC zip on server, lists files |
 | GET  | `/api/v1/homebrew/<slug>/file/<relpath>` | serves extracted homebrew file (`Range` supported) |
 | GET  | `/api/v1/covers/<ID>.png` | fetches & caches 2D cover PNG from GameTDB |
+| GET  | `/api/v1/cheats/<ID>.txt` | fetches & caches Ocarina cheat codes from `codes.rc24.xyz` |
 
 `state`: `not_prepared` → `preparing` → `ready` (or `error`).
 
@@ -98,6 +99,7 @@ channel, see [docs/forwarder.md](docs/forwarder.md).
 - [x] GameCube games → `/games/Title [ID]/game.iso` for Nintendont
 - [x] `.rvz` / `.nkit.iso` support on the server (via `dolphin-tool` + `wit`)
 - [x] Homebrew section: Open Shop Channel proxy (`GET /api/v1/homebrew`)
+- [x] Installed Drive Manager on Wii: list/delete Wii/GC games & apps, download covers & cheat codes (`txtcodes`)
 - [x] GameCube controller support (`PAD_*`) alongside Wii Remote
 
 **Next**

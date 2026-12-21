@@ -52,6 +52,7 @@ CHUNK = 1 << 20
 OSC_API_URL = "https://hbb1.oscwii.org/api/v4/contents"
 OSC_TTL_SECONDS = 900
 GAMETDB_COVER_URL = "https://art.gametdb.com/{platform}/cover/{lang}/{game_id}.png"
+RC24_CODES_URL = "https://codes.rc24.xyz/txt.php?txt={game_id}"
 
 REGIONS = {
     "E": "USA", "P": "PAL", "J": "JPN", "K": "KOR",
@@ -331,6 +332,28 @@ class Library:
                 continue
         return None
 
+    def get_cheats(self, game_id: str) -> Path | None:
+        """Fetch and cache Ocarina cheat codes (.txt) from codes.rc24.xyz."""
+        if not ID_RE.match(game_id):
+            return None
+        cheats_dir = self.cache / "_cheats"
+        cheats_dir.mkdir(parents=True, exist_ok=True)
+        dest = cheats_dir / f"{game_id}.txt"
+        if dest.is_file():
+            return dest
+
+        url = RC24_CODES_URL.format(game_id=game_id)
+        req = urllib.request.Request(url, headers={"User-Agent": "wii-store/0.2"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = resp.read()
+            if data and b"404" not in data[:32]:
+                dest.write_bytes(data)
+                return dest
+        except (urllib.error.URLError, OSError):
+            pass
+        return None
+
 
 # ---------------------------------------------------- Open Shop Channel --
 
@@ -500,6 +523,14 @@ class Handler(BaseHTTPRequestHandler):
             if not cover:
                 return self._json(404, {"error": "cover not found"})
             return self._send_file(cover, content_type="image/png")
+        if len(p) == 4 and p[:3] == ["api", "v1", "cheats"] and p[3].endswith(".txt"):
+            gid = p[3][:-4]
+            if not ID_RE.match(gid):
+                return self._json(404, {"error": "not found"})
+            txt = self.lib.get_cheats(gid)
+            if not txt:
+                return self._json(404, {"error": "cheats not found"})
+            return self._send_file(txt, content_type="text/plain; charset=utf-8")
         if p == ["api", "v1", "homebrew"]:
             try:
                 res = self.osc.query(

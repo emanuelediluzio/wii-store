@@ -134,6 +134,55 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
     homebrew_free(&hb);
 }
 
+static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    int sel = 0;
+    for (;;) {
+        ws_installed_t *items = NULL;
+        int count = 0;
+        storage_list_installed(dev, &items, &count);
+
+        int idx = ui_installed_list(items, count, sel, dev);
+        if (idx < 0) {
+            free(items);
+            break;
+        }
+        sel = idx;
+        ws_installed_t cur = items[idx];
+        free(items);
+
+        int act = ui_installed_detail(&cur, dev);
+        if (act == 1 && cur.id[0]) {
+            char dest[256], url[256];
+            storage_cover_path(dev, cur.id, dest, sizeof(dest));
+            snprintf(url, sizeof(url), "%s/api/v1/covers/%s.png", cfg->server, cur.id);
+            ui_message("Downloading cover...");
+            if (http_download(url, dest, 0, 0, NULL, NULL) == 0)
+                ui_message("Cover saved to %s", dest);
+            else
+                ui_message("Cover not found on GameTDB.");
+            ui_wait_button();
+        } else if (act == 2 && cur.id[0]) {
+            char dest[256], url[256];
+            storage_cheats_path(dev, cur.id, dest, sizeof(dest));
+            snprintf(url, sizeof(url), "%s/api/v1/cheats/%s.txt", cfg->server, cur.id);
+            ui_message("Downloading cheat codes...");
+            if (http_download(url, dest, 0, 0, NULL, NULL) == 0)
+                ui_message("Cheats saved to %s", dest);
+            else
+                ui_message("No cheat codes found for %s.", cur.id);
+            ui_wait_button();
+        } else if (act == 3) {
+            ui_message("Deleting %s...", cur.name);
+            if (storage_delete_dir(dev, cur.path) == 0)
+                ui_message("Deleted.");
+            else
+                ui_message("Delete failed.");
+            ui_wait_button();
+        }
+    }
+}
+
 int main(void)
 {
     ui_init();
@@ -168,8 +217,9 @@ int main(void)
             int mode = ui_select_mode(dev);
             if (mode == -2) break;
             if (mode < 0) goto out;
-            if (mode == 0) run_games(&cfg, dev);
-            else           run_homebrew(&cfg, dev);
+            if (mode == 0)      run_games(&cfg, dev);
+            else if (mode == 1) run_homebrew(&cfg, dev);
+            else                run_installed(&cfg, dev);
         }
     }
 

@@ -23,8 +23,14 @@ bool ui_input_text(const char *prompt, char *buf, int max_len);
 /* Returns chosen device index, or -1 if cancelled. */
 int  ui_select_device(ws_storage_t devs[DEV_COUNT]);
 
-/* Returns 0 = Games, 1 = Homebrew (OSC), -1 = back/exit. */
+/* Returns 0 = Games, 1 = Homebrew (OSC), 2 = Installed on Drive, -1/-2 = back/exit. */
 int  ui_select_mode(const ws_storage_t *dev);
+
+/* Installed drive manager: returns index, or -2 = back, -1 = exit. */
+int  ui_installed_list(const ws_installed_t *items, int count, int selected,
+                       const ws_storage_t *dev);
+/* Returns: 0 = back, 1 = fetch cover, 2 = fetch cheats, 3 = delete. */
+int  ui_installed_detail(const ws_installed_t *item, const ws_storage_t *dev);
 
 /* Games browser:
  *   >= 0: selected game index

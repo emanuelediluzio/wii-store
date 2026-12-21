@@ -28,6 +28,24 @@ int  storage_game_dir(const ws_storage_t *dev, const char *title,
 int  storage_cover_path(const ws_storage_t *dev, const char *game_id,
                         char *out, int out_len);
 
+/* Ocarina cheat codes: "<root>txtcodes/<ID>.txt". */
+int  storage_cheats_path(const ws_storage_t *dev, const char *game_id,
+                         char *out, int out_len);
+
+typedef struct {
+    char     id[7];         /* 6-char ID for games, empty for homebrew */
+    char     name[65];      /* display name / folder name */
+    char     platform[9];   /* "wii", "gamecube", or "app" */
+    char     path[256];     /* full directory path on dev */
+    uint64_t size_bytes;
+} ws_installed_t;
+
+/* Lists installed Wii/GC games and homebrew apps on dev. Caller frees *out. */
+int  storage_list_installed(const ws_storage_t *dev, ws_installed_t **out, int *count);
+
+/* Recursively deletes a directory on SD/USB and refreshes free space. */
+int  storage_delete_dir(ws_storage_t *dev, const char *dir_path);
+
 /* true se il gioco è già installato (esiste <dir>/<ID>.wbfs). */
 bool storage_game_installed(const ws_storage_t *dev, const char *game_id);
 

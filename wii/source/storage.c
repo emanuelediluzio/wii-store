@@ -1,6 +1,8 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <fat.h>
@@ -92,6 +94,134 @@ int storage_cover_path(const ws_storage_t *dev, const char *game_id,
     mkdir(dir, 0777);
     snprintf(out, out_len, "%s/%s.png", dir, game_id);
     return 0;
+}
+
+int storage_cheats_path(const ws_storage_t *dev, const char *game_id,
+                        char *out, int out_len)
+{
+    char dir[96];
+    snprintf(dir, sizeof(dir), "%stxtcodes", dev->root);
+    mkdir(dir, 0777);
+    snprintf(out, out_len, "%s/%s.txt", dir, game_id);
+    return 0;
+}
+
+static uint64_t dir_size_bytes(const char *path)
+{
+    DIR *d = opendir(path);
+    if (!d) return 0;
+    uint64_t sum = 0;
+    struct dirent *e;
+    char sub[512];
+    while ((e = readdir(d))) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name);
+        struct stat st;
+        if (stat(sub, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) sum += dir_size_bytes(sub);
+        else sum += (uint64_t)st.st_size;
+    }
+    closedir(d);
+    return sum;
+}
+
+static void extract_bracket_id(const char *folder, char *id_out, char *name_out, size_t nsz)
+{
+    id_out[0] = '\0';
+    const char *lb = strrchr(folder, '[');
+    const char *rb = lb ? strchr(lb, ']') : NULL;
+    if (lb && rb && (rb - lb - 1) == 6) {
+        memcpy(id_out, lb + 1, 6);
+        id_out[6] = '\0';
+        size_t len = (size_t)(lb - folder);
+        while (len > 0 && folder[len - 1] == ' ') len--;
+        if (len >= nsz) len = nsz - 1;
+        memcpy(name_out, folder, len);
+        name_out[len] = '\0';
+    } else {
+        snprintf(name_out, nsz, "%s", folder);
+    }
+}
+
+static void scan_installed_folder(const char *parent, const char *platform,
+                                  ws_installed_t **arr, int *cnt, int *cap)
+{
+    DIR *d = opendir(parent);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char full[256];
+        snprintf(full, sizeof(full), "%s/%s", parent, e->d_name);
+        struct stat st;
+        if (stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+
+        if (*cnt == *cap) {
+            int ncap = *cap ? *cap * 2 : 16;
+            ws_installed_t *na = realloc(*arr, (size_t)ncap * sizeof(*na));
+            if (!na) break;
+            *arr = na;
+            *cap = ncap;
+        }
+        ws_installed_t *item = &(*arr)[(*cnt)++];
+        memset(item, 0, sizeof(*item));
+        snprintf(item->platform, sizeof(item->platform), "%s", platform);
+        snprintf(item->path, sizeof(item->path), "%s", full);
+        if (strcmp(platform, "app") == 0) {
+            snprintf(item->name, sizeof(item->name), "%s", e->d_name);
+        } else {
+            extract_bracket_id(e->d_name, item->id, item->name, sizeof(item->name));
+        }
+        item->size_bytes = dir_size_bytes(full);
+    }
+    closedir(d);
+}
+
+int storage_list_installed(const ws_storage_t *dev, ws_installed_t **out, int *count)
+{
+    *out = NULL;
+    *count = 0;
+    if (!dev->mounted) return -1;
+
+    int cap = 0;
+    char dir[96];
+    snprintf(dir, sizeof(dir), "%swbfs", dev->root);
+    scan_installed_folder(dir, "wii", out, count, &cap);
+    snprintf(dir, sizeof(dir), "%sgames", dev->root);
+    scan_installed_folder(dir, "gamecube", out, count, &cap);
+    snprintf(dir, sizeof(dir), "%sapps", dev->root);
+    scan_installed_folder(dir, "app", out, count, &cap);
+    return 0;
+}
+
+static int rmdir_recursive(const char *path)
+{
+    DIR *d = opendir(path);
+    if (!d) return -1;
+    struct dirent *e;
+    char sub[512];
+    int rc = 0;
+    while ((e = readdir(d))) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name);
+        struct stat st;
+        if (stat(sub, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (rmdir_recursive(sub) != 0) rc = -1;
+        } else {
+            if (unlink(sub) != 0) rc = -1;
+        }
+    }
+    closedir(d);
+    if (rmdir(path) != 0) rc = -1;
+    return rc;
+}
+
+int storage_delete_dir(ws_storage_t *dev, const char *dir_path)
+{
+    int rc = rmdir_recursive(dir_path);
+    storage_refresh_free(dev);
+    return rc;
 }
 
 static bool check_dir_for_id(const char *parent, const char *tag, const char *file)

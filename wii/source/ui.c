@@ -164,19 +164,20 @@ int ui_select_device(ws_storage_t devs[DEV_COUNT])
 int ui_select_mode(const ws_storage_t *dev)
 {
     int sel = 0;
-    const char *modes[2] = {
-        "Games Library (home server -> WBFS)",
-        "Homebrew Apps (Open Shop Channel)"
+    const char *modes[3] = {
+        "Games Library (home server -> WBFS/ISO)",
+        "Homebrew Apps (Open Shop Channel)",
+        "Manage Installed (games, apps, covers, cheats)"
     };
     for (;;) {
         cls();
         printf("wii-store  -  target: %s\n\n", dev->name);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < 3; i++)
             printf(" %c %s\n", i == sel ? '>' : ' ', modes[i]);
         printf("\n A = open   B = change drive   HOME = exit\n");
         switch (ui_wait_button()) {
-        case BTN_UP:   sel = (sel + 1) % 2; break;
-        case BTN_DOWN: sel = (sel + 1) % 2; break;
+        case BTN_UP:   sel = (sel + 2) % 3; break;
+        case BTN_DOWN: sel = (sel + 1) % 3; break;
         case BTN_A:    return sel;
         case BTN_B:    return -2;
         case BTN_HOME: return -1;
@@ -295,6 +296,72 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev)
         ws_button_t b = ui_wait_button();
         if (b == BTN_A) return true;
         if (b == BTN_B || b == BTN_HOME) return false;
+    }
+}
+
+int ui_installed_list(const ws_installed_t *items, int count, int sel,
+                      const ws_storage_t *dev)
+{
+    if (sel >= count && count > 0) sel = count - 1;
+    if (sel < 0) sel = 0;
+    char fr[24];
+    gib(dev->free_bytes, fr, sizeof(fr));
+    for (;;) {
+        cls();
+        printf("wii-store [Installed on %s] (%d items) | Free: %s\n\n",
+               dev->name, count, fr);
+        if (count == 0) {
+            printf(" (Nothing installed on %s yet.)\n", dev->name);
+        } else {
+            int top = sel - sel % PAGE;
+            for (int i = top; i < count && i < top + PAGE; i++) {
+                const ws_installed_t *it = &items[i];
+                double mib = (double)it->size_bytes / (1ULL << 20);
+                printf(" %c [%-8.8s] %-6.6s %-30.30s %6.0f MiB\n",
+                       i == sel ? '>' : ' ', it->platform,
+                       it->id[0] ? it->id : "-", it->name, mib);
+            }
+        }
+        printf("\n A = manage   +/- = page   B = back   HOME = exit\n");
+        switch (ui_wait_button()) {
+        case BTN_UP:    if (sel > 0) sel--; break;
+        case BTN_DOWN:  if (sel < count - 1) sel++; break;
+        case BTN_PLUS:  if (count > 0) sel = sel + PAGE < count ? sel + PAGE : count - 1; break;
+        case BTN_MINUS: sel = sel - PAGE > 0 ? sel - PAGE : 0; break;
+        case BTN_A:     if (count > 0) return sel; break;
+        case BTN_B:     return -2;
+        case BTN_HOME:  return -1;
+        default: break;
+        }
+    }
+}
+
+int ui_installed_detail(const ws_installed_t *item, const ws_storage_t *dev)
+{
+    (void)dev;
+    cls();
+    printf("%s\n\n", item->name);
+    printf(" Type: %s   ID: %s\n", item->platform, item->id[0] ? item->id : "-");
+    printf(" Size: %.2f GiB\n", (double)item->size_bytes / (1ULL << 30));
+    printf(" Path: %s\n\n", item->path);
+    if (item->id[0]) {
+        printf(" 1 = download cover (GameTDB)\n");
+        printf(" 2 = download cheat codes (txtcodes)\n");
+    }
+    printf(" - = DELETE from drive   B = back\n");
+    for (;;) {
+        ws_button_t b = ui_wait_button();
+        if (item->id[0] && b == BTN_1) return 1;
+        if (item->id[0] && b == BTN_2) return 2;
+        if (b == BTN_MINUS) {
+            printf("\n Confirm delete '%s'? A = YES, B = NO\n", item->name);
+            for (;;) {
+                ws_button_t c = ui_wait_button();
+                if (c == BTN_A) return 3;
+                if (c == BTN_B || c == BTN_HOME) return 0;
+            }
+        }
+        if (b == BTN_B || b == BTN_HOME) return 0;
     }
 }
 
