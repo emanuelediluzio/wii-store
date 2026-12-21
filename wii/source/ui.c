@@ -5,6 +5,7 @@
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 #include "ui.h"
+#include "http.h"
 
 #define PAGE 16
 
@@ -188,30 +189,87 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
     }
 }
 
+/* libogc's external framebuffer stores two pixels per YCbYCr word. */
+static void draw_cover(const unsigned char *rgb)
+{
+    if (rmode->fbWidth < 560 || rmode->xfbHeight < 320) return;
+    unsigned stride = rmode->fbWidth / 2;
+    unsigned left = stride - 104;
+    for (unsigned y = 0; y < 240; y++) {
+        u32 *line = (u32 *)xfb + (y + 68) * stride + left;
+        for (int x = 0; x < 88; x++, rgb += 6) {
+            int r = rgb[0] + rgb[3], g = rgb[1] + rgb[4], b = rgb[2] + rgb[5];
+            u32 y0 = 16 + ((66*rgb[0] + 129*rgb[1] + 25*rgb[2] + 128) >> 8);
+            u32 y1 = 16 + ((66*rgb[3] + 129*rgb[4] + 25*rgb[5] + 128) >> 8);
+            u32 cb = 128 + ((-38*r - 74*g + 112*b + 256) >> 9);
+            u32 cr = 128 + ((112*r - 94*g - 18*b + 256) >> 9);
+            line[x] = (y0 << 24) | (cb << 16) | (y1 << 8) | cr;
+        }
+    }
+}
+
+static char last_id[7];
+
+static ws_button_t wait_with_cover(const char *server, const ws_game_t *game)
+{
+    if (!server || !game || !game->id[0]) return ui_wait_button();
+
+    static unsigned char pixels[176 * 240 * 3];
+    if (!strcmp(last_id, game->id)) {
+        draw_cover(pixels);
+        return ui_wait_button();
+    }
+    char url[256];
+    snprintf(url, sizeof(url), "%s/api/v1/covers/%s.rgb", server, game->id);
+    /* Wait for selection to settle before starting a lookup. */
+    for (int attempt = 0; attempt < 30; attempt++) {
+        for (int frame = 0; frame < (attempt ? 30 : 10); frame++) {
+            ws_button_t button = ui_poll_button();
+            if (button != BTN_NONE) return button;
+            VIDEO_WaitVSync();
+        }
+        http_response_t response;
+        if (http_get(url, &response)) break;
+        int status = response.status;
+        if (status == 200 && response.body_len == sizeof(pixels)) {
+            memcpy(pixels, response.body, sizeof(pixels));
+            memcpy(last_id, game->id, sizeof(last_id));
+            draw_cover(pixels);
+        }
+        http_response_free(&response);
+        if (status != 202) break;
+    }
+    return ui_wait_button();
+}
+
 int ui_game_list(const ws_catalog_t *cat, int sel,
-                 const ws_storage_t *dev, const char *query, const char *cat_filter)
+                 const ws_storage_t *dev, const char *query, const char *cat_filter, const char *preview)
 {
     if (sel >= cat->count && cat->count > 0) sel = cat->count - 1;
     if (sel < 0) sel = 0;
     for (;;) {
         cls();
-        printf("wii-store [Games] (%d) -> %s | Cat: %s | Search: %s\n\n",
-               cat->count, dev->name,
-               (cat_filter && cat_filter[0]) ? cat_filter : "ALL",
-               (query && query[0]) ? query : "-");
+        printf("\x1b[36mWII STORE\x1b[0m  /  %.38s    [%s]\n", cat->folder_name, dev->name);
+        printf(" %d items   %s   %.24s\n\n", cat->count,
+               cat_filter[0] ? cat_filter : "All platforms", query);
         if (cat->count == 0) {
-            printf(" (No games match your filter.)\n");
+            printf(" (No games or folders here.)\n");
         } else {
             int top = sel - sel % PAGE;
             for (int i = top; i < cat->count && i < top + PAGE; i++) {
                 const ws_game_t *g = &cat->games[i];
-                printf(" %c %s  %-38.38s %s\n", i == sel ? '>' : ' ',
-                       g->id, g->title,
-                       storage_game_installed(dev, g->id) ? "[installed]" : "");
+                if (i == sel) printf("\x1b[36m");
+                if (g->directory)
+                    printf(" %c  [DIR]  %.34s/", i == sel ? '>' : ' ', g->title);
+                else
+                    printf(" %c  %-30.30s  %-3s %s", i == sel ? '>' : ' ', g->title,
+                           !strcmp(g->platform,"gamecube") ? "GC" : "Wii",
+                           storage_game_installed(dev, g->id) ? "[+]" : "");
+                printf("\x1b[0m\n");
             }
         }
-        printf("\n A=details  1=search  LEFT/RIGHT=category  +/-=page  B=back  HOME=exit\n");
-        switch (ui_wait_button()) {
+        printf("\n A=open   B=back   1=search\n Left/Right=platform   +/-=page\n");
+        switch (wait_with_cover(preview, cat->count ? &cat->games[sel] : NULL)) {
         case BTN_UP:    if (sel > 0) sel--; break;
         case BTN_DOWN:  if (sel < cat->count - 1) sel++; break;
         case BTN_PLUS:  if (cat->count > 0) sel = sel + PAGE < cat->count ? sel + PAGE : cat->count - 1; break;
@@ -227,7 +285,7 @@ int ui_game_list(const ws_catalog_t *cat, int sel,
     }
 }
 
-bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed)
+bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed, const char *preview)
 {
     char sz[24], fr[24];
     gib(g->size, sz, sizeof(sz));
@@ -240,7 +298,7 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed)
     printf(" Status:   %s\n\n", installed ? "already installed" : "not installed");
     printf(" A = %s   B = back\n", installed ? "reinstall" : "install");
     for (;;) {
-        ws_button_t b = ui_wait_button();
+        ws_button_t b = wait_with_cover(preview, g);
         if (b == BTN_A) return true;
         if (b == BTN_B || b == BTN_HOME) return false;
     }
@@ -346,6 +404,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     printf(" Size: %.2f GiB\n", (double)item->size_bytes / (1ULL << 30));
     printf(" Path: %s\n\n", item->path);
     if (item->id[0] && desktop) {
+        printf(" 1 = update 3D cover, if shared on PC\n");
         printf(" Left = back up save to PC    Right = restore save\n");
     } else if (item->id[0]) {
         printf(" 1 = download cover (GameTDB)\n");
@@ -356,7 +415,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
         ws_button_t b = ui_wait_button();
         if (desktop && item->id[0] && b == BTN_LEFT) return 4;
         if (desktop && item->id[0] && b == BTN_RIGHT) return 5;
-        if (!desktop && item->id[0] && b == BTN_1) return 1;
+        if (item->id[0] && b == BTN_1) { last_id[0] = 0; return 1; }
         if (!desktop && item->id[0] && b == BTN_2) return 2;
         if (b == BTN_MINUS) {
             printf("\n Confirm delete '%s'? A = YES, B = NO\n", item->name);

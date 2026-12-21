@@ -14,6 +14,7 @@ typedef struct {
 } ws_part_t;
 
 typedef struct {
+    unsigned   directory; /* nonzero for folder rows */
     char       id[7];       /* 6-char ID, e.g. "RMCP01" */
     char       title[65];
     char       platform[9]; /* "wii" / "gamecube" */
@@ -27,12 +28,16 @@ typedef struct {
 } ws_game_t;
 
 typedef struct {
+    unsigned   parent;
+    char       folder_name[65];
     ws_game_t *games;
     int        count;
     char       categories[WS_MAX_CATS][32];
     int        cat_count;
 } ws_catalog_t;
 
+int catalog_browse(const char *server, const char *query, const char *category,
+                   int folder, ws_catalog_t *out);
 /* GET /api/v1/games */
 int  catalog_fetch(const char *server, ws_catalog_t *out);
 /* GET /api/v1/games?q=...&category=... */

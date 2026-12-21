@@ -3,17 +3,23 @@
 <h1 align="center">Wii Store</h1>
 <p align="center">Keep your collection on your computer. Choose what to install from your Wii.</p>
 
-Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Linux. Drop your own disc images or folders into the app, then browse the library on your console. The computer prepares the files and the Wii writes them directly to a FAT32 USB drive or SD card. You can also send supported saves back to the computer before making room for another game.
+Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Linux. Choose the folders your Wii can browse in the native desktop folder picker. Open those folders and select games on your console. The computer prepares the files and the Wii writes them directly to a FAT32 USB drive or SD card. You can also send supported saves back to the computer before making room for another game.
 
 ## Get started
 
 1. **Download both apps.** Open the latest successful [Desktop build](https://github.com/emanuelediluzio/wii-store/actions/workflows/desktop.yml) and [Wii build](https://github.com/emanuelediluzio/wii-store/actions/workflows/wii.yml). Sign in to GitHub and download the artifacts at the bottom of each run. Extract the outer ZIP files.
 2. **Open Wii Store on the computer.** Run the Windows x64 executable, unpack the macOS Apple silicon app, or extract the Linux x64 tarball and run `./wii-store-pc`. These are development builds without a publisher certificate. The desktop app runs without Python.
-3. **Choose what to share.** Drag files or folders into the window. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
+3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare the SD card.** Copy the Wii package's `apps` folder to the card root. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/`. Keep a copy of any existing configuration before replacing it.
-5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Games Library**. Press **1** to search or **Left/Right** to filter by platform. Press **A** to inspect a game and **A** again to install. **B** cancels a download. Select the same game again to resume it.
+5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Games Library**. Use **A** to open a shared folder and **B** to go up one level. Press **1** to search or **Left/Right** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and **A** again to install. **B** cancels a download. Select the same game again to resume it.
 
 The computer and Wii must be able to reach each other on the same trusted network. Allow inbound TCP port 8090 on your private network. The configuration contains a private access key. Anyone with the full address can read shared games and saves and upload save versions. Traffic uses plain HTTP. Keep the port off the public internet and regenerate the configuration if your computer's LAN address changes.
+
+## 3D covers
+
+Pause on a game to see its 3D box art beside the list or open the game details. The desktop app requests that game ID from [GameTDB](https://www.gametdb.com/) over HTTPS and caches the PNG. The Wii can still browse and install local games when artwork is unavailable.
+
+Installation also saves the 3D PNG to `apps/usbloader_gx/images/ID6.png` on the selected drive. To replace an old cover, open **Manage Installed**, select the game and press **1**. Keep the game shared on your computer. A failed lookup leaves the existing cover in place.
 
 ## Which files can I share?
 
@@ -26,7 +32,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 Install optional converters on the computer's PATH and restart the app. Conversions run on demand and need temporary disk space for the output and, for Wii RVZ, an intermediate ISO. Large WBFS files stream in FAT32-sized parts. The original image stays on the computer. Launch installed games with a compatible loader such as USB Loader GX or Nintendont.
 
-Folders are scanned recursively. The app reads disc headers, skips unsupported images and lists one entry per six-character game ID. Keep split parts together with the same base name. NKit images, multi-disc selection and shared GameCube memory cards are outside the current desktop workflow.
+Only selected folders and their subfolders are indexed. Directory names are visible even when empty. Individual files selected by an earlier release are ignored. The Wii receives folder numbers and names, never absolute computer paths. The app reads disc headers, skips unsupported images and lists one entry per six-character game ID. Keep split parts together with the same base name. NKit images, multi-disc selection and shared GameCube memory cards are outside the current desktop workflow.
 
 ## Back up a save, remove a game and play again
 

@@ -41,8 +41,8 @@ int  ui_installed_detail(const ws_installed_t *item, bool desktop);
  *   -1:   HOME / exit
  */
 int  ui_game_list(const ws_catalog_t *cat, int selected,
-                  const ws_storage_t *dev, const char *query, const char *cat_filter);
-bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed);
+                  const ws_storage_t *dev, const char *query, const char *cat_filter, const char *preview);
+bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed, const char *preview);
 
 /* Homebrew browser (same negative return codes as ui_game_list). */
 int  ui_hb_list(const ws_hb_catalog_t *cat, int selected,

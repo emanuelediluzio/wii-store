@@ -35,12 +35,22 @@ static void url_encode(const char *in, char *out, size_t out_sz)
 int catalog_fetch_filtered(const char *server, const char *query,
                             const char *category, ws_catalog_t *out)
 {
+    return catalog_browse(server, query, category, -1, out);
+}
+
+int catalog_browse(const char *server, const char *query, const char *category,
+                   int folder, ws_catalog_t *out)
+{
     char q_enc[192] = "", c_enc[96] = "", url[512];
     if (query && query[0]) url_encode(query, q_enc, sizeof(q_enc));
     if (category && category[0]) url_encode(category, c_enc, sizeof(c_enc));
 
     snprintf(url, sizeof(url), "%s/api/v1/games?q=%s&category=%s",
              server, q_enc, c_enc);
+    if (folder >= 0) {
+        size_t used = strlen(url);
+        snprintf(url + used, sizeof(url) - used, "&folder=%d", folder);
+    }
     memset(out, 0, sizeof(*out));
 
     http_response_t r;
@@ -53,6 +63,8 @@ int catalog_fetch_filtered(const char *server, const char *query,
     http_response_free(&r);
     if (!root) return -1;
 
+    out->parent = ws_json_u64(root, "parent", 0);
+    snprintf(out->folder_name, sizeof(out->folder_name), "%s", ws_json_str(root, "folderName", "Games"));
     const ws_json_val_t *cats = ws_json_get(root, "categories");
     int ncats = ws_json_arr_len(cats);
     for (int i = 0; i < ncats && out->cat_count < WS_MAX_CATS; i++) {
@@ -73,6 +85,7 @@ int catalog_fetch_filtered(const char *server, const char *query,
         for (int i = 0; i < n; i++) {
             const ws_json_val_t *item = ws_json_arr_get(arr, i);
             ws_game_t *g = &out->games[i];
+            g->directory = ws_json_u64(item, "directory", 0);
             snprintf(g->id, sizeof(g->id), "%s", ws_json_str(item, "id", ""));
             snprintf(g->title, sizeof(g->title), "%s", ws_json_str(item, "title", g->id));
             snprintf(g->platform, sizeof(g->platform), "%s", ws_json_str(item, "platform", "wii"));

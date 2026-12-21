@@ -83,13 +83,32 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
         if (rename(tmp_path, final_path) != 0) return INST_DOWNLOAD_FAILED;
     }
 
-    /* Best-effort cover download from GameTDB via home server */
-    char cover_path[256], cover_url[256];
-    if (storage_cover_path(dev, g->id, cover_path, sizeof(cover_path)) == 0 &&
-        file_size(cover_path) == 0) {
-        snprintf(cover_url, sizeof(cover_url), "%s/api/v1/covers/%s.png", server, g->id);
-        http_download(cover_url, cover_path, 0, 0, NULL, NULL);
-    }
+    install_cover(server, dev, g->id, false);
     storage_refresh_free(dev);
     return INST_OK;
+}
+
+int install_cover(const char *server, const ws_storage_t *dev,
+                  const char *id, bool refresh)
+{
+    char dest[256], tmp[272], url[256], old[272];
+    for (int i = 0; i < 6; i++)
+        if (!isalnum((unsigned char)id[i])) return -1;
+    if (storage_cover_path(dev, id, dest, sizeof(dest))) return -1;
+    snprintf(tmp, sizeof(tmp), "%s.part", dest);
+    snprintf(old, sizeof(old), "%s.old", dest);
+    snprintf(url, sizeof(url), "%s/api/v1/covers/%s.png%s", server, id,
+             refresh ? "?refresh=1" : "");
+    if (http_download(url, tmp, 0, 0, NULL, NULL) || !file_size(tmp)) {
+        unlink(tmp);
+        return -1;
+    }
+    bool exists = file_size(dest) > 0;
+    if (exists && rename(dest, old)) { unlink(tmp); return -1; }
+    if (rename(tmp, dest)) {
+        if (exists) rename(old, dest);
+        return -1;
+    }
+    if (exists) unlink(old);
+    return 0;
 }

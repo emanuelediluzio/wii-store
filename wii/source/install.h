@@ -28,4 +28,7 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
                                  ws_storage_t *dev,
                                  http_progress_cb cb, void *user);
 
+int install_cover(const char *server, const ws_storage_t *dev,
+                  const char *id, bool refresh);
+
 #endif

@@ -36,42 +36,60 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
     int cat_idx = -1; /* -1 = ALL */
     int sel = 0;
 
-    ws_catalog_t cat;
-    ui_message("Loading games ...");
-    if (catalog_fetch_filtered(cfg->server, query, cat_filter, &cat) != 0) {
-        ui_message("Failed to load games from server.");
-        ui_wait_button();
-        return;
-    }
-
+    int folder = cfg->desktop ? 0 : -1;
+    ws_catalog_t cat = {0};
+    unsigned previous = 0;
+    bool reload = true;
     for (;;) {
-        int g = ui_game_list(&cat, sel, dev, query, cat_filter);
-        if (g == -1 || g == -2) break;
-        if (g == -3) {
-            if (ui_input_text("Search games", query, sizeof(query))) {
-                catalog_free(&cat);
-                catalog_fetch_filtered(cfg->server, query, cat_filter, &cat);
-                sel = 0;
+        if (reload) {
+            catalog_free(&cat);
+            if (catalog_browse(cfg->server, query, cat_filter, folder, &cat)) {
+                ui_message("Cannot open this folder. Check desktop sharing.");
+                ui_wait_button();
+                break;
             }
+            reload = false;
+            sel = 0;
+            if (previous) {
+                for (int i = 0; i < cat.count; i++)
+                    if (cat.games[i].directory == previous) sel = i;
+                previous = 0;
+            }
+        }
+        const char *preview = cfg->desktop ? cfg->server : NULL;
+        int g = ui_game_list(&cat, sel, dev, query, cat_filter, preview);
+        if (g == -1) break;
+        if (g == -2) {
+            if (query[0] || cat_filter[0]) {
+                query[0] = cat_filter[0] = 0;
+                cat_idx = -1;
+            } else if (folder > 0) { previous = folder; folder = cat.parent; }
+            else break;
+            reload = true;
+            continue;
+        }
+        if (g == -3) {
+            reload = ui_input_text("Search this folder and subfolders", query, sizeof(query));
             continue;
         }
         if (g == -4 || g == -5) {
-            if (cat.cat_count > 0) {
-                if (g == -5) cat_idx = (cat_idx + 2 > cat.cat_count) ? -1 : cat_idx + 1;
-                else         cat_idx = (cat_idx < 0) ? cat.cat_count - 1 : cat_idx - 1;
-                if (cat_idx >= 0) snprintf(cat_filter, sizeof(cat_filter), "%s", cat.categories[cat_idx]);
-                else cat_filter[0] = '\0';
-                catalog_free(&cat);
-                catalog_fetch_filtered(cfg->server, query, cat_filter, &cat);
-                sel = 0;
+            if (cat.cat_count) {
+                if (g == -5) cat_idx = cat_idx + 1 >= cat.cat_count ? -1 : cat_idx + 1;
+                else cat_idx = cat_idx < 0 ? cat.cat_count - 1 : cat_idx - 1;
+                snprintf(cat_filter, sizeof(cat_filter), "%s", cat_idx < 0 ? "" : cat.categories[cat_idx]);
+                reload = true;
             }
             continue;
         }
-
         sel = g;
         ws_game_t *game = &cat.games[g];
+        if (game->directory) {
+            folder = game->directory;
+            reload = true;
+            continue;
+        }
         bool installed = storage_game_installed(dev, game->id);
-        if (!ui_game_detail(game, dev, installed)) continue;
+        if (!ui_game_detail(game, dev, installed, preview)) continue;
 
         ws_install_result_t r = install_game(cfg->server, game, dev, ui_progress, NULL);
         ui_message("\n\n%s\n\nPress any button.", result_text(r));
@@ -183,14 +201,11 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 
         int act = ui_installed_detail(&cur, cfg->desktop);
         if (act == 1 && cur.id[0]) {
-            char dest[256], url[256];
-            storage_cover_path(dev, cur.id, dest, sizeof(dest));
-            snprintf(url, sizeof(url), "%s/api/v1/covers/%s.png", cfg->server, cur.id);
-            ui_message("Downloading cover...");
-            if (http_download(url, dest, 0, 0, NULL, NULL) == 0)
-                ui_message("Cover saved to %s", dest);
+            ui_message("Updating cover...");
+            if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
+                ui_message("Cover updated for %s.", cur.id);
             else
-                ui_message("Cover not found on GameTDB.");
+                ui_message("Cover unavailable. Check sharing and GameTDB.");
             ui_wait_button();
         } else if (act == 2 && cur.id[0]) {
             char dest[256], url[256];

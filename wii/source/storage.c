@@ -168,7 +168,7 @@ static void scan_installed_folder(const char *parent, const char *platform,
         snprintf(item->platform, sizeof(item->platform), "%s", platform);
         snprintf(item->path, sizeof(item->path), "%s", full);
         if (strcmp(platform, "app") == 0) {
-            snprintf(item->name, sizeof(item->name), "%s", e->d_name);
+            snprintf(item->name, sizeof(item->name), "%.64s", e->d_name);
         } else {
             extract_bracket_id(e->d_name, item->id, item->name, sizeof(item->name));
         }
