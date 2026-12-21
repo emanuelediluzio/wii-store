@@ -40,6 +40,7 @@ pub struct Card {
     pub description: String,
     pub size: u64,
     pub installed: u64,
+    pub gc: bool,
 }
 impl Card {
     pub fn meta(&self) -> String {
@@ -62,7 +63,7 @@ impl Card {
     }
     fn row(&self, apps: bool) -> Value {
         json!({"name":if apps{&self.url}else{&self.token},"display_name":self.title,"year":self.year_label(),
-        "category":self.genre,"author":self.publisher,"icon":self.token,"version":self.version,"short_desc":self.description,"archive_size":self.size,"installed_size":self.installed})
+        "category":self.genre,"author":self.publisher,"icon":self.token,"version":self.version,"short_desc":self.description,"archive_size":self.size,"installed_size":self.installed,"platform":if self.gc{"gamecube"}else{"wii"}})
     }
 }
 #[derive(Clone, Default, PartialEq)]
@@ -72,6 +73,7 @@ pub struct Filters {
     pub genre: String,
     pub year: u16,
     pub sort: usize,
+    pub gc: bool,
 }
 fn key(name: &str) -> String {
     let mut name = name.to_lowercase().replace('é', "e").replace('&', "and");
@@ -92,6 +94,7 @@ impl Filters {
                 "year" => f.year = v.parse().unwrap_or(0),
                 "sort" => f.sort = v.parse().unwrap_or(0),
                 "view" => grid = v == "grid",
+                "platform" => f.gc = v == "gamecube",
                 _ => (),
             }
         }
@@ -168,8 +171,9 @@ fn cached(url: &str, name: &str, limit: u64) -> io::Result<Vec<u8>> {
     }
     Ok(data)
 }
-fn entries(html: &str) -> Vec<Card> {
-    html.split("<a href=\"/nintendo-wii-rom-")
+fn entries(html: &str, src: Source) -> Vec<Card> {
+    let prefix = src.card_prefix();
+    html.split(&format!("<a href=\"{prefix}"))
         .skip(1)
         .filter_map(|s| {
             let (slug, rest) = s.split_once("/\"")?;
@@ -195,7 +199,8 @@ fn entries(html: &str) -> Vec<Card> {
                 .unwrap_or("");
             Some(Card {
                 title,
-                url: format!("{BASE}/nintendo-wii-rom-{slug}/"),
+                url: format!("{BASE}{prefix}{slug}/"),
+                gc: src.gc(),
                 art: art.into(),
                 token: token(),
                 ..Default::default()
@@ -207,18 +212,23 @@ fn entries(html: &str) -> Vec<Card> {
 pub fn token() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..24].to_owned()
 }
-fn page(n: usize) -> io::Result<String> {
+fn page(n: usize, src: Source) -> io::Result<String> {
     let bytes = cached(
-        &format!("{BASE}/roms/nintendo-wii/?page={n}&sort=popularity"),
-        &format!("page-{n}"),
+        &format!("{BASE}/roms/{}/?page={n}&sort=popularity", src.path()),
+        &if src.gc() {
+            format!("gc-page-{n}")
+        } else {
+            format!("page-{n}")
+        },
         2_000_000,
     )?;
     String::from_utf8(bytes).map_err(io::Error::other)
 }
-fn metadata(data: &[u8]) -> HashMap<String, (u16, String, String)> {
+fn metadata(data: &[u8], src: Source) -> HashMap<String, (u16, String, String)> {
+    let platform = if src.gc() { "GC" } else { "Wii" };
     let mut map = HashMap::new();
     for row in csv::Reader::from_reader(data).records().flatten() {
-        if row.get(2) == Some("Wii") && row.len() >= 6 {
+        if row.get(2) == Some(platform) && row.len() >= 6 {
             map.insert(
                 key(&row[1]),
                 (row[3].parse().unwrap_or(0), row[4].into(), row[5].into()),
@@ -227,24 +237,26 @@ fn metadata(data: &[u8]) -> HashMap<String, (u16, String, String)> {
     }
     map
 }
-fn build() -> io::Result<(Vec<Card>, bool)> {
-    let first = page(1)?;
+fn build(src: Source) -> io::Result<(Vec<Card>, bool)> {
+    let first = page(1, src)?;
     let count = first
-        .split("/roms/nintendo-wii/?page=")
+        .split(&format!("/roms/{}/?page=", src.path()))
         .skip(1)
         .filter_map(|v| v.split('&').next()?.parse::<usize>().ok())
         .max()
         .unwrap_or(1)
         .clamp(1, 100);
-    let mut pages = vec![entries(&first)];
-    let meta = thread::spawn(|| {
+    let mut pages = vec![entries(&first, src)];
+    let meta = thread::spawn(move || {
         cached(META, "metadata.csv", 4_000_000)
-            .map(|v| metadata(&v))
+            .map(|v| metadata(&v, src))
             .unwrap_or_default()
     });
     for start in (2..=count).step_by(4) {
         let tasks = (start..=(start + 3).min(count))
-            .map(|n| thread::spawn(move || page(n).map(|s| entries(&s)).unwrap_or_default()))
+            .map(|n| {
+                thread::spawn(move || page(n, src).map(|s| entries(&s, src)).unwrap_or_default())
+            })
             .collect::<Vec<_>>();
         for t in tasks {
             pages.push(t.join().unwrap_or_default());
@@ -280,17 +292,51 @@ struct Index {
     error: Option<String>,
 }
 static GAMES: Mutex<Option<Index>> = Mutex::new(None);
+static CUBE: Mutex<Option<Index>> = Mutex::new(None);
 static APPS: Mutex<Option<Index>> = Mutex::new(None);
-fn index(apps: bool) -> &'static Mutex<Option<Index>> {
-    if apps {
-        &APPS
-    } else {
-        &GAMES
+fn index(src: Source) -> &'static Mutex<Option<Index>> {
+    match src {
+        Source::Wii => &GAMES,
+        Source::GameCube => &CUBE,
+        Source::Apps => &APPS,
+    }
+}
+/// Which online catalog to read.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Source {
+    Wii,
+    GameCube,
+    Apps,
+}
+impl Source {
+    pub fn of(apps: bool, gc: bool) -> Self {
+        match (apps, gc) {
+            (true, _) => Self::Apps,
+            (false, true) => Self::GameCube,
+            _ => Self::Wii,
+        }
+    }
+    fn gc(self) -> bool {
+        self == Self::GameCube
+    }
+    fn path(self) -> &'static str {
+        if self.gc() {
+            "gamecube"
+        } else {
+            "nintendo-wii"
+        }
+    }
+    fn card_prefix(self) -> &'static str {
+        if self.gc() {
+            "/gamecube-rom-"
+        } else {
+            "/nintendo-wii-rom-"
+        }
     }
 }
 pub type Snapshot = Result<Option<(Arc<Vec<Card>>, bool)>, String>;
-pub fn snapshot(apps: bool) -> Snapshot {
-    let mut state = index(apps).lock().unwrap();
+pub fn snapshot(src: Source) -> Snapshot {
+    let mut state = index(src).lock().unwrap();
     let db = state.get_or_insert_with(Index::default);
     if !db.running
         && db.updated.is_none_or(|t| {
@@ -305,12 +351,12 @@ pub fn snapshot(apps: bool) -> Snapshot {
         db.running = true;
         db.error = None;
         thread::spawn(move || {
-            let result = if apps {
+            let result = if src == Source::Apps {
                 crate::shop::catalog().map(|c| (c, false))
             } else {
-                build()
+                build(src)
             };
-            let mut state = index(apps).lock().unwrap();
+            let mut state = index(src).lock().unwrap();
             let db = state.as_mut().unwrap();
             match result {
                 Ok((rows, partial)) => {
@@ -335,8 +381,8 @@ pub fn snapshot(apps: bool) -> Snapshot {
     Ok(Some((db.data.clone(), db.partial)))
 }
 pub fn lookup(token: &str) -> Option<Card> {
-    for apps in [false, true] {
-        if let Some(card) = index(apps)
+    for src in [Source::Wii, Source::GameCube, Source::Apps] {
+        if let Some(card) = index(src)
             .lock()
             .unwrap()
             .as_ref()
@@ -349,7 +395,7 @@ pub fn lookup(token: &str) -> Option<Card> {
 }
 pub fn response(query: &str, apps: bool) -> Result<Value, String> {
     let (f, page, grid) = Filters::parse(query);
-    let Some((data, partial)) = snapshot(apps)? else {
+    let Some((data, partial)) = snapshot(Source::of(apps, f.gc))? else {
         return Ok(json!({"loading":1,"apps":[]}));
     };
     let rows = f.apply(&data);
@@ -466,11 +512,25 @@ mod tests {
     #[test]
     fn links() {
         let c = entries(
-            r#"<a href="/nintendo-wii-rom-good/"><img src="https://evil.local/" alt="A &amp; B"></a><a href="/nintendo-wii-rom-../evil/"><img alt="bad"></a>"#,
+            r#"<a href="/nintendo-wii-rom-good/"><img src="https://evil.local/" alt="A &amp; B"></a><a href="/nintendo-wii-rom-../evil/"><img alt="bad"></a><a href="/gamecube-rom-other/"><img alt="GC"></a>"#,
+            Source::Wii,
         );
         assert_eq!(c.len(), 1);
         assert!(c[0].art.is_empty());
         assert_eq!(c[0].title, "A & B");
+        let gc = entries(
+            r#"<a href="/gamecube-rom-super-mario-sunshine-1/"><img src="https://cache.downloadroms.io/static/ab12/image.jpeg" alt="Super Mario Sunshine"></a>"#,
+            Source::GameCube,
+        );
+        assert_eq!(gc.len(), 1);
+        assert!(gc[0].gc);
+        assert_eq!(
+            gc[0].url,
+            "https://www.romsgames.net/gamecube-rom-super-mario-sunshine-1/"
+        );
+        assert_eq!(gc[0].row(false)["platform"], "gamecube");
+        assert!(Filters::parse("platform=gamecube").0.gc);
+        assert!(!Filters::parse("platform=wii").0.gc);
     }
     #[test]
     fn combined() {
@@ -496,7 +556,7 @@ mod tests {
     #[test]
     #[ignore = "live catalog"]
     fn live_index() {
-        let (games, partial) = build().unwrap();
+        let (games, partial) = build(Source::Wii).unwrap();
         println!(
             "{} games, {} dated, partial {partial}",
             games.len(),
@@ -505,5 +565,10 @@ mod tests {
         assert!(games
             .iter()
             .any(|g| g.title == "Wii Play" && g.year == 2006 && !g.art.is_empty()));
+        let (cube, _) = build(Source::GameCube).unwrap();
+        println!("{} GameCube games", cube.len());
+        assert!(cube
+            .iter()
+            .any(|g| g.gc && g.title.contains("Melee") && g.year == 2001 && !g.art.is_empty()));
     }
 }

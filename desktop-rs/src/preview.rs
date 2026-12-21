@@ -238,6 +238,24 @@ impl Preview {
     fn filters(&mut self, ui: &mut Ui, apps: bool) {
         let f = &mut self.filters;
         let old = f.clone();
+        if !apps {
+            ui.horizontal(|ui| {
+                for (gc, name) in [(false, "Wii"), (true, "GameCube")] {
+                    let on = f.gc == gc;
+                    let button =
+                        egui::Button::new(RichText::new(name).strong().size(17.).color(if on {
+                            WHITE
+                        } else {
+                            INK
+                        }))
+                        .min_size(vec2(130., 36.))
+                        .fill(if on { BLUE } else { WHITE });
+                    if ui.add(button).clicked() {
+                        f.gc = gc;
+                    }
+                }
+            });
+        }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut f.q)
@@ -296,7 +314,7 @@ impl Preview {
                     })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut f.year, 0, "Any year");
-                        for y in (2006..=2020).rev() {
+                        for y in (if f.gc { 2001..=2008 } else { 2006..=2020 }).rev() {
                             ui.selectable_value(&mut f.year, y, y.to_string());
                         }
                     });
@@ -308,7 +326,10 @@ impl Preview {
                 );
             }
             if ui.button("Reset").clicked() {
-                *f = Filters::default();
+                *f = Filters {
+                    gc: f.gc,
+                    ..Filters::default()
+                };
             }
         });
         if old != *f {
@@ -354,7 +375,7 @@ impl Preview {
                         ui.heading(RichText::new(&c.title).size(27.).color(INK));
                         ui.colored_label(BLUE,c.meta());
                         if apps{ui.label(format!("{}   ·   {:.1} MiB   ·   Open Shop Channel",c.version,c.size as f64/1048576.));ui.label(&c.description);}
-                        else{ui.label("Wii   ·   WBFS   ·   Roms Games Shop");ui.label("Only download titles you have rights to use. Conversion may require external tools and extra temporary disk space.");}
+                        else{ui.label(if c.gc{"GameCube   ·   ISO for Nintendont   ·   Roms Games Shop"}else{"Wii   ·   WBFS   ·   Roms Games Shop"});ui.label("Only download titles you have rights to use. Conversion may require external tools and extra temporary disk space.");}
                         let dir=self.destination.as_ref().or(roots.first());
                         if ui.add_enabled(dir.is_some()&&self.task.is_none(),egui::Button::new(RichText::new(if apps{"Download ZIP"}else{"Download game"}).color(WHITE).size(18.)).min_size(vec2(190.,44.)).fill(BLUE)).clicked(){
                             if let Some(dir)=dir.cloned(){self.start(home,dir,c);}
@@ -365,7 +386,7 @@ impl Preview {
             return true;
         }
         self.filters(ui, apps);
-        let (data, partial) = match browse::snapshot(apps) {
+        let (data, partial) = match browse::snapshot(browse::Source::of(apps, self.filters.gc)) {
             Ok(Some(d)) => d,
             Ok(None) => {
                 ui.spinner();
@@ -388,6 +409,8 @@ impl Preview {
             ui.heading(
                 RichText::new(if apps {
                     "Open Shop Channel"
+                } else if self.filters.gc {
+                    "GameCube games"
                 } else {
                     "Wii games"
                 })

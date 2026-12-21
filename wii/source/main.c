@@ -132,7 +132,8 @@ static void online_install(const char *server, const ws_homebrew_t *row, ws_stor
     }
     ws_game_t game = {0};
     snprintf(game.title, sizeof game.title, "%s", row->display_name);
-    strcpy(game.platform, "wii");
+    snprintf(game.platform, sizeof game.platform, "%s",
+             strcmp(row->platform, "gamecube") ? "wii" : "gamecube");
     for (;;) {
         if (http_get(url, &r) || r.status != 200) {
             http_response_free(&r);
@@ -210,6 +211,13 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                             : ui_filters(&filters, dev);
                 if (!apply)
                     continue;
+                page = 1;
+                sel = 0;
+                break;
+            }
+            if (k == -7) {
+                filters.gc = !filters.gc;
+                filters.year = 0;
                 page = 1;
                 sel = 0;
                 break;

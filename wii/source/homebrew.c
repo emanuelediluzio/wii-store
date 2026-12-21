@@ -47,9 +47,9 @@ static int fetch_page(const char *server, unsigned page, const ws_filters_t *fil
     if (page) {
         char initial[2] = {" 0ABCDEFGHIJKLMNOPQRSTUVWXYZ"[filters->initial], 0};
         if (!filters->initial) initial[0] = 0;
-        snprintf(url, sizeof url, "%s/api/v1/online?page=%u&q=%s&initial=%s&genre=%s&year=%d&sort=%d&view=grid",
+        snprintf(url, sizeof url, "%s/api/v1/online?page=%u&q=%s&initial=%s&genre=%s&year=%d&sort=%d&view=grid&platform=%s",
                  server, page, q_enc, initial, filters->genre ? ws_genres[filters->genre] : "",
-                 filters->year, filters->sort);
+                 filters->year, filters->sort, filters->gc ? "gamecube" : "wii");
     } else {
         snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s", server, q_enc, c_enc);
     }
@@ -106,6 +106,7 @@ static int fetch_page(const char *server, unsigned page, const ws_filters_t *fil
             snprintf(a->short_desc, sizeof(a->short_desc), "%s", ws_json_str(item, "short_desc", ""));
             snprintf(a->icon,sizeof a->icon,"%s",ws_json_str(item,"icon",""));
             snprintf(a->version,sizeof a->version,"%s",ws_json_str(item,"version",""));
+            snprintf(a->platform, sizeof a->platform, "%s", ws_json_str(item, "platform", "wii"));
             a->installed_size=ws_json_u64(item,"installed_size",0);
             a->archive_size = ws_json_u64(item, "archive_size", 0);
         }

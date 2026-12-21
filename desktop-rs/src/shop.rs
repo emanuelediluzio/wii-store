@@ -59,7 +59,7 @@ fn safe(path: &str) -> bool {
             .all(|c| !c.is_empty() && c != "." && c != ".." && !c.ends_with(['.', ' ']))
 }
 pub fn archive(slug: &str) -> io::Result<Vec<u8>> {
-    let app = browse::snapshot(true)
+    let app = browse::snapshot(browse::Source::Apps)
         .ok()
         .flatten()
         .and_then(|(rows, _)| rows.iter().find(|g| g.url == slug).cloned())

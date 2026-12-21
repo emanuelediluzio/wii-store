@@ -15,6 +15,7 @@ typedef struct {
     char     short_desc[128];
     uint64_t archive_size, installed_size;
     char icon[32], version[32];
+    char platform[12]; /* "wii" or "gamecube" for Roms Games Shop rows */
 } ws_homebrew_t;
 
 typedef struct {
@@ -28,6 +29,7 @@ typedef struct {
 typedef struct {
     char query[128];
     int initial, genre, year, sort;
+    int gc; /* 1 = GameCube catalog */
 } ws_filters_t;
 extern const char *ws_genres[];
 extern const char *ws_sorts[];

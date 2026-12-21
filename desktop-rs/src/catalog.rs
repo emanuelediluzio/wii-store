@@ -283,19 +283,30 @@ fn unpack(path: &Path, dir: &Path) -> io::Result<library::Game> {
     let image = dir.join(format!("game.{ext}"));
     std::fs::rename(raw, &image)?;
     let image = if ext == "nkit.iso" {
-        restore(&image, dir)?
+        restore(&image, dir, is_gamecube(&header))?
     } else {
         image
     };
     library::inspect(&image)
-        .filter(|g| g.platform == "wii")
-        .ok_or_else(|| io::Error::other("Unsupported Wii disc image"))
+        .ok_or_else(|| io::Error::other("Unsupported Wii or GameCube disc image"))
 }
-fn restore(image: &Path, dir: &Path) -> io::Result<std::path::PathBuf> {
+// GameCube discs carry their magic word at 0x1c, in plain and NKit images alike.
+fn is_gamecube(header: &[u8]) -> bool {
+    header.get(28..32) == Some(&[0xc2, 0x33, 0x9f, 0x3d])
+}
+// Wii NKit images become WBFS. GameCube NKit images are expanded back to the
+// full 1:1 ISO that Nintendont expects as games/<title> [ID]/game.iso.
+fn restore(image: &Path, dir: &Path, gc: bool) -> io::Result<std::path::PathBuf> {
     let out = dir.join("converted");
     std::fs::create_dir(&out)?;
-    let status = library::tool_command("nkit")
-        .args(["convert", "--no-config", "--format", "wbfs", "--output"])
+    let mut cmd = library::tool_command("nkit");
+    if gc {
+        cmd.args(["expand", "--no-config", "--output"]);
+    } else {
+        cmd.args(["convert", "--no-config", "--format", "wbfs", "--output"]);
+    }
+    let want = if gc { "iso" } else { "wbfs" };
+    let status = cmd
         .arg(&out)
         .arg("--temp")
         .arg(dir)
@@ -314,9 +325,16 @@ fn restore(image: &Path, dir: &Path) -> io::Result<std::path::PathBuf> {
             f.file_type().is_file()
                 && f.path()
                     .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("wbfs"))
+                    .is_some_and(|x| x.eq_ignore_ascii_case(want))
+                && !f
+                    .path()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .ends_with(".nkit.iso")
         })
-        .ok_or_else(|| io::Error::other("NKit did not produce a WBFS"))?;
+        .ok_or_else(|| {
+            io::Error::other(format!("NKit did not produce a {}", want.to_uppercase()))
+        })?;
     Ok(result.into_path())
 }
 
@@ -355,4 +373,30 @@ fn extract_archive_without_using_member_paths() {
     let game = unpack(&tmp.path().join("download.part"), tmp.path()).unwrap();
     assert_eq!(game.id, "TEST01");
     assert_eq!(std::fs::read(game.source).unwrap(), wbfs);
+}
+
+#[test]
+#[ignore = "requires 7z"]
+fn extract_gamecube_iso_ready_for_nintendont() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut iso = vec![0u8; 8192];
+    iso[..6].copy_from_slice(b"GTST01");
+    iso[28..32].copy_from_slice(&[0xc2, 0x33, 0x9f, 0x3d]);
+    iso[32..41].copy_from_slice(b"Test Cube");
+    std::fs::write(tmp.path().join("cube.iso"), &iso).unwrap();
+    assert!(library::tool_command("7z")
+        .current_dir(tmp.path())
+        .args(["a", "-t7z", "download.part", "cube.iso"])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let game = unpack(&tmp.path().join("download.part"), &out).unwrap();
+    assert_eq!(
+        (game.id.as_str(), game.platform, game.state),
+        ("GTST01", "gamecube", "ready")
+    );
+    assert_eq!(game.parts.len(), 1);
+    assert_eq!(game.parts[0].name, "game.iso");
 }

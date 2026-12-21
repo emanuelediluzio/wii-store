@@ -812,15 +812,19 @@ static void filter_value(const ws_filters_t *f, int row, char *out, size_t n)
 bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev)
 {
     ws_filters_t f = *filters;
+    /* Value rows 0-3 as before, 4 = Reset, 5 = Apply, 6 = Console (drawn first). */
     const char *names[] = {"Starts with", "Genre", "Release year", "Sort by"};
-    int sel = 0;
+    static const int rows[5] = {6, 0, 1, 2, 3};
+    static const int down[7] = {1, 2, 3, 4, 6, 6, 0}, up[7] = {6, 0, 1, 2, 3, 3, 4};
+    int sel = 6;
     for (;;) {
         ws_button_t b = ui_poll_button();
         int hover = -1, dir = 1;
-        for (int i = 0; i < 4; i++)
-            if (hit(70, 108 + 57 * i, 500, 49)) {
-                hover = i;
-                if (hit(70, 108 + 57 * i, 210, 49))
+        int first = f.gc ? 2001 : 2006, last = f.gc ? 2008 : 2020;
+        for (int i = 0; i < 5; i++)
+            if (hit(70, 96 + 48 * i, 500, 42)) {
+                hover = rows[i];
+                if (hit(70, 96 + 48 * i, 210, 42))
                     dir = -1;
             }
         if (hit(70, 346, 180, 48))
@@ -838,26 +842,30 @@ bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev)
             return true;
         }
         if (b == BTN_UP)
-            sel = (sel + 5) % 6;
-        if (b == BTN_DOWN)
-            sel = (sel + 1) % 6;
-        if (sel >= 4 && (b == BTN_LEFT || b == BTN_RIGHT))
+            sel = up[sel];
+        else if (b == BTN_DOWN)
+            sel = down[sel];
+        if ((sel == 4 || sel == 5) && (b == BTN_LEFT || b == BTN_RIGHT))
             sel = 9 - sel;
         if (b == BTN_A && sel == 4)
-            f = (ws_filters_t){0};
-        if (sel < 4 && (b == BTN_LEFT || b == BTN_RIGHT || b == BTN_A)) {
+            f = (ws_filters_t){.gc = f.gc};
+        if ((sel < 4 || sel == 6) && (b == BTN_LEFT || b == BTN_RIGHT || b == BTN_A)) {
             if (b != BTN_A)
                 dir = b == BTN_LEFT ? -1 : 1;
+            if (sel == 6) {
+                f.gc = !f.gc;
+                f.year = 0;
+            }
             if (sel == 0)
                 f.initial = (f.initial + 28 + dir) % 28;
             if (sel == 1)
                 f.genre = (f.genre + 13 + dir) % 13;
             if (sel == 2) {
                 if (!f.year)
-                    f.year = dir > 0 ? 2006 : 2020;
+                    f.year = dir > 0 ? first : last;
                 else {
                     f.year += dir;
-                    if (f.year < 2006 || f.year > 2020)
+                    if (f.year < first || f.year > last)
                         f.year = 0;
                 }
             }
@@ -865,16 +873,19 @@ bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev)
                 f.sort = (f.sort + 4 + dir) % 4;
         }
         background("Filters", dev);
-        center(320, 73, 17, MUTED, "Use Left / Right or point at the arrows", 540);
-        for (int i = 0; i < 4; i++) {
-            int y = 108 + 57 * i;
+        center(320, 70, 17, MUTED, "Use Left / Right or point at the arrows", 540);
+        for (int i = 0; i < 5; i++) {
+            int y = 96 + 48 * i, row = rows[i];
             char value[36];
-            filter_value(&f, i, value, sizeof value);
-            panel(70, y, 500, 49, 15, i == sel);
-            label(89, y + 13, 18, INK, names[i], 155);
-            label(252, y + 11, 21, BLUE, "<", 30);
-            center(399, y + 12, 19, BLUE, value, 220);
-            label(535, y + 11, 21, BLUE, ">", 30);
+            if (row == 6)
+                snprintf(value, sizeof value, "%s", f.gc ? "GameCube" : "Wii");
+            else
+                filter_value(&f, row, value, sizeof value);
+            panel(70, y, 500, 42, 14, row == sel);
+            label(89, y + 10, 18, INK, row == 6 ? "Console" : names[row], 155);
+            label(252, y + 8, 21, BLUE, "<", 30);
+            center(399, y + 9, 19, BLUE, value, 220);
+            label(535, y + 8, 21, BLUE, ">", 30);
         }
         panel(70, 346, 180, 48, 16, sel == 4);
         center(160, 359, 18, INK, "Reset all", 160);
@@ -895,7 +906,7 @@ static void online_cover(const ws_homebrew_t *g, const char *server, float x, fl
         picture(tex, x - w / 2, y, w, h, WHITE);
     else {
         box(x - w * .43f, y + 7, w * .86f, h - 14, 6, 0xcde6f8ff);
-        center(x, y + h * .32f, 17, BLUE, "Wii", w * .8f);
+        center(x, y + h * .32f, 17, BLUE, strcmp(g->platform, "gamecube") ? "Wii" : "GameCube", w * .8f);
         center(x, y + h * .55f, 13, INK, g->display_name, w * .76f);
     }
 }
@@ -905,8 +916,8 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
     int count = rows->count;
     sel = clamp(sel, count);
     char summary[160], page_label[48];
-    snprintf(summary, sizeof summary, "%d games%s  /  %s", rows->total,
-             rows->partial ? " (partial)" : "", ws_sorts[f->sort]);
+    snprintf(summary, sizeof summary, "%s  /  %d games%s  /  %s", f->gc ? "GameCube" : "Wii",
+             rows->total, rows->partial ? " (partial)" : "", ws_sorts[f->sort]);
     for (int i = 0; i < 3; i++) {
         if (!(i == 0 ? f->initial : i == 1 ? f->genre : f->year))
             continue;
@@ -926,6 +937,8 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
                 hover = i;
         if (hover >= 0)
             sel = hover;
+        if (b == BTN_A && pointing() && hover < 0 && hit(30, 60, 140, 30))
+            return -7;
         if (b == BTN_A && pointing() && hover < 0) {
             b = hit(0, 180, 40, 120)     ? BTN_MINUS
                 : hit(600, 180, 40, 120) ? BTN_PLUS
@@ -951,7 +964,9 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         if (prev != sel)
             change = ticks;
         background("Roms Games Shop", dev);
-        label(40, 68, 15, BLUE, summary, 444);
+        box(34, 63, 132, 26, 13, hit(30, 60, 140, 30) ? 0x008adfff : BLUE);
+        center(100, 67, 15, WHITE, f->gc ? "GameCube  >  Wii" : "Wii  >  GameCube", 124);
+        label(178, 68, 15, BLUE, summary, 306);
         center(546, 68, 15, MUTED, page_label, 112);
         page_arrow(-1, page > 1);
         page_arrow(1, page < rows->pages);
@@ -997,7 +1012,8 @@ bool ui_online_confirm(const ws_homebrew_t *g, const ws_storage_t *dev, const ch
         float h = 254 + 18 * ease(ticks - start);
         online_cover(g, server, 163, 242 - h / 2, h);
         char info[112];
-        snprintf(info, sizeof info, "WII    /    %s    /    %s", g->year, g->category);
+        snprintf(info, sizeof info, "%s    /    %s    /    %s",
+                 strcmp(g->platform, "gamecube") ? "WII" : "GAMECUBE", g->year, g->category);
         label(284, 119, 17, BLUE, info, 282);
         game_title(g->display_name);
         label(284, 219, 17, INK, g->author, 280);

@@ -52,7 +52,10 @@ impl Session {
             if let ["homebrew", rest @ ..] = route {
                 if rest.is_empty() {
                     for _ in 0..200 {
-                        if !matches!(crate::browse::snapshot(true), Ok(None)) {
+                        if !matches!(
+                            crate::browse::snapshot(crate::browse::Source::Apps),
+                            Ok(None)
+                        ) {
                             break;
                         }
                         thread::sleep(std::time::Duration::from_millis(100));
