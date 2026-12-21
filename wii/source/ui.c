@@ -77,8 +77,23 @@ ws_button_t ui_poll_button(void)
     WPAD_ScanPads();
     PAD_ScanPads();
     pointer_read();
-    ws_button_t gc = map_gc(PAD_ButtonsDown(0));
-    ws_button_t b = map(WPAD_ButtonsDown(0));
+    // A screen transition can poll twice in one retrace. Only accept a fresh
+    // press, including when a trigger is held across an install confirmation.
+    static u16 last_gc;
+    static u32 last_wii;
+    static unsigned last_action;
+    u16 pad = PAD_ButtonsHeld(0);
+    u32 remote = WPAD_ButtonsHeld(0);
+    ws_button_t gc = map_gc(pad & ~last_gc);
+    ws_button_t b = map(remote & ~last_wii);
+    last_gc = pad;
+    last_wii = remote;
+    if (gc == BTN_A || b == BTN_A) {
+        unsigned now = VIDEO_GetRetraceCount();
+        if (last_action && now - last_action < 9)
+            return BTN_NONE;
+        last_action = now;
+    }
     if (gc != BTN_NONE || (b >= BTN_UP && b <= BTN_RIGHT))
         pointer_hide();
     return gc == BTN_NONE ? b : gc;
@@ -192,7 +207,7 @@ static int choice(const ws_storage_t *dev, const ws_storage_t *drives)
             sel ^= 1;
         if (b == BTN_HOME)
             return -1;
-        if (b == BTN_B)
+        if (b == BTN_B || (b == BTN_A && hit(455, 420, 173, 60)))
             return -2;
         if (b == BTN_A && (!pointing() || hover >= 0) && (!drives || drives[sel].mounted))
             return sel;
@@ -241,13 +256,15 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
             selected = (selected + 1) % count;
         if (b == BTN_UP)
             selected = (selected + count - 1) % count;
+        if (b == BTN_A && hit(460, 423, 160, 57))
+            return -2;
         if (b == BTN_A && (!pointing() || hover >= 0))
             return selected;
         if (b == BTN_B)
             return -2;
         if (b == BTN_HOME)
             return -1;
-        background("Wii Store", dev);
+        background("Menu", dev);
         center(320, 73, 23, INK, title, 562);
         for (int i = 0; i < count; i++) {
             int y = top + i * 62;
@@ -303,9 +320,9 @@ static int move_grid(int sel, int count, ws_button_t b, int cols, int page)
         sel -= cols;
     if (b == BTN_DOWN && sel + cols < count)
         sel += cols;
-    if (b == BTN_PLUS)
+    if (b == BTN_PLUS && (sel / page + 1) * page < count)
         sel += page;
-    if (b == BTN_MINUS)
+    if (b == BTN_MINUS && sel >= page)
         sel -= page;
     return clamp(sel, count);
 }
@@ -329,6 +346,8 @@ int ui_game_list(const ws_catalog_t *cat, int sel, const ws_storage_t *dev, cons
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing()) {
+            if (hit(450, 421, 160, 59))
+                return count ? sel : -2;
             if (hit(0, 193, 40, 90))
                 b = BTN_MINUS;
             else if (hit(600, 193, 40, 90))
@@ -425,7 +444,7 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed,
         ws_button_t b = ui_poll_button();
         if (b == BTN_HOME || b == BTN_B || (b == BTN_A && hit(20, 422, 146, 58)))
             return false;
-        if (b == BTN_A && (!pointing() || hit(284, 312, 268, 52)))
+        if (b == BTN_A && (!pointing() || hit(284, 312, 268, 52) || hit(450, 422, 160, 58)))
             return true;
         background("Game details", dev);
         panel(46, 92, 548, 301, 25, false);
@@ -465,8 +484,17 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
             sel = hover;
         if (b == BTN_HOME)
             return false;
-        if (b == BTN_A && pointing() && hover < 0)
-            b = hit(18, 423, 110, 56) ? BTN_HOME : BTN_NONE;
+        if (b == BTN_A && pointing() && hover < 0) {
+            b = BTN_NONE;
+            if (hit(18, 423, 110, 56))
+                b = BTN_HOME;
+            if (hit(156, 423, 120, 56))
+                b = BTN_B;
+            if (hit(310, 423, 120, 56))
+                b = BTN_MINUS;
+            if (hit(456, 423, 120, 56))
+                b = BTN_PLUS;
+        }
         if (b == BTN_HOME)
             return false;
         sel = move_grid(sel, 40, b, 10, 40);
@@ -516,7 +544,10 @@ static int list(const ws_hb_catalog_t *hb, const ws_installed_t *items, int coun
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing() && hover < 0)
-            b = hit(0, 420, 130, 60) ? BTN_B : BTN_NONE;
+            b = hit(0, 420, 130, 60)             ? BTN_B
+                : hit(291, 420, 170, 60)         ? BTN_PLUS
+                : (hb && hit(140, 420, 130, 60)) ? BTN_1
+                                                 : BTN_NONE;
         if (b == BTN_HOME)
             return -1;
         if (b == BTN_B)
