@@ -4,7 +4,7 @@
   <coder>emanuelediluzio</coder>
   <version>0.1.0</version>
   <release_date>20261221000000</release_date>
-  <short_description>Installa i tuoi giochi dalla libreria di casa</short_description>
-  <long_description>Sfoglia la libreria dei tuoi backup sul server di casa e installa i giochi direttamente sulla periferica USB, nel formato di USB Loader GX. Include gli homebrew dell'Open Shop Channel.</long_description>
+  <short_description>Install games and manage saves over Wi-Fi</short_description>
+  <long_description>Browse your computer’s library, install games to USB or SD, and back up exported saves to your computer.</long_description>
   <ahb_access/>
 </app>

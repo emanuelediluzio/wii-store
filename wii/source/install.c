@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <ctype.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -17,9 +18,11 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
                                  ws_storage_t *dev,
                                  http_progress_cb cb, void *user)
 {
+    for (int i = 0; i < 6; i++)
+        if (!isalnum((unsigned char)g->id[i])) return INST_SERVER_ERROR;
     /* 1. preparazione sul server */
     if (catalog_fetch_detail(server, g) != 0) return INST_SERVER_ERROR;
-    if (g->state == ST_NOT_PREPARED && catalog_prepare(server, g) != 0)
+    if ((g->state == ST_NOT_PREPARED || g->state == ST_ERROR) && catalog_prepare(server, g) != 0)
         return INST_SERVER_ERROR;
     while (g->state == ST_PREPARING) {
         ui_message("Preparing %s on server... (B = cancel)", g->title);
@@ -31,16 +34,29 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
     }
     if (g->state != ST_READY || g->part_count == 0) return INST_PREPARE_FAILED;
 
-    /* 2. spazio */
-    uint64_t need = 0;
-    for (int i = 0; i < g->part_count; i++) need += g->parts[i].size;
-    storage_refresh_free(dev);
-    if (dev->free_bytes < need + SPACE_MARGIN) return INST_NO_SPACE;
-
-    /* 3. cartella */
+    /* Validate names before using any part as a FAT path. */
+    bool gc = !strcmp(g->platform, "gamecube");
+    if (gc && g->part_count != 1) return INST_PREPARE_FAILED;
     char dir[256];
     if (storage_game_dir(dev, g->title, g->id, g->platform, dir, sizeof(dir)) != 0)
         return INST_DOWNLOAD_FAILED;
+    uint64_t need = 0;
+    for (int i = 0; i < g->part_count; i++) {
+        const ws_part_t *part = &g->parts[i];
+        char expected[24], path[320];
+        if (gc) strcpy(expected, "game.iso");
+        else if (!i) snprintf(expected, sizeof(expected), "%s.wbfs", g->id);
+        else snprintf(expected, sizeof(expected), "%s.wbf%d", g->id, i);
+        if (strcmp(part->name, expected) || !part->size || part->size > UINT32_MAX)
+            return INST_PREPARE_FAILED;
+        snprintf(path, sizeof(path), "%s/%s", dir, expected);
+        if (file_size(path) == part->size) continue;
+        strcat(path, ".part");
+        uint64_t have = file_size(path);
+        need += have <= part->size ? part->size - have : part->size;
+    }
+    storage_refresh_free(dev);
+    if (need && dev->free_bytes < need + SPACE_MARGIN) return INST_NO_SPACE;
 
     /* 4. download: prima le parti .wbf1.., per ultima la .wbfs */
     for (int k = 0; k < g->part_count; k++) {

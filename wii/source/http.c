@@ -176,6 +176,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     free(hdr);
 
     while (content_len < 0 || (int64_t)total < content_len) {
+        if (total > 8388608) { free(body); net_close(sock); return -1; }
         if (total + 4096 + 1 > cap) {
             cap = cap * 2 + 4096;
             char *nb = realloc(body, cap);
@@ -189,6 +190,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     }
 
     net_close(sock);
+    if (content_len >= 0 && total != (size_t)content_len) { free(body); return -1; }
     body[total] = '\0';
     out->body = body;
     out->body_len = total;
@@ -259,7 +261,9 @@ int http_download(const char *url, const char *dest_path, uint64_t offset,
     int status = 0;
     int64_t content_len = -1;
     if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len, &status, &content_len) != 0 ||
-        (status != 200 && status != 206)) {
+        (status != 200 && status != 206) || (status == 206 && !offset) ||
+        content_len < 0 || (uint64_t)content_len < init_len ||
+        (total && (uint64_t)content_len != total - (status == 206 ? offset : 0))) {
         free(hdr); free(buf);
         net_close(sock);
         return -1;
@@ -267,6 +271,7 @@ int http_download(const char *url, const char *dest_path, uint64_t offset,
 
     /* If server ignored Range and returned 200, restart from 0 */
     uint64_t done = (status == 206) ? offset : 0;
+    if (!total) total = done + (uint64_t)content_len;
     FILE *fp = fopen(dest_path, done > 0 ? "ab" : "wb");
     if (!fp) {
         free(hdr); free(buf);

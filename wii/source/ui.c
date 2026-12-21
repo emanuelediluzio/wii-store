@@ -161,25 +161,26 @@ int ui_select_device(ws_storage_t devs[DEV_COUNT])
     }
 }
 
-int ui_select_mode(const ws_storage_t *dev)
+int ui_select_mode(const ws_storage_t *dev, bool desktop)
 {
     int sel = 0;
+    int count = desktop ? 2 : 4;
     const char *modes[4] = {
         "Games Library (home server -> WBFS/ISO)",
-        "Remote Queue (sent from PC / Tailscale)",
+        desktop ? "Manage Installed (games, saves, apps)" : "Remote Queue (sent from PC / Tailscale)",
         "Homebrew Apps (Open Shop Channel)",
-        "Manage Installed (games, saves, apps)"
+        "Manage Installed (games, apps, covers, cheats)"
     };
     for (;;) {
         cls();
         printf("wii-store  -  target: %s\n\n", dev->name);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < count; i++)
             printf(" %c %s\n", i == sel ? '>' : ' ', modes[i]);
         printf("\n A = open   B = change drive   HOME = exit\n");
         switch (ui_wait_button()) {
-        case BTN_UP:   sel = (sel + 3) % 4; break;
-        case BTN_DOWN: sel = (sel + 1) % 4; break;
-        case BTN_A:    return sel;
+        case BTN_UP:   sel = (sel + count - 1) % count; break;
+        case BTN_DOWN: sel = (sel + 1) % count; break;
+        case BTN_A:    return desktop && sel == 1 ? 3 : sel;
         case BTN_B:    return -2;
         case BTN_HOME: return -1;
         default: break;
@@ -337,26 +338,26 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel,
     }
 }
 
-int ui_installed_detail(const ws_installed_t *item, const ws_storage_t *dev)
+int ui_installed_detail(const ws_installed_t *item, bool desktop)
 {
-    (void)dev;
     cls();
     printf("%s\n\n", item->name);
     printf(" Type: %s   ID: %s\n", item->platform, item->id[0] ? item->id : "-");
     printf(" Size: %.2f GiB\n", (double)item->size_bytes / (1ULL << 30));
     printf(" Path: %s\n\n", item->path);
-    if (item->id[0]) {
-        printf(" Left = back up save to PC    Right = restore save\\n");
+    if (item->id[0] && desktop) {
+        printf(" Left = back up save to PC    Right = restore save\n");
+    } else if (item->id[0]) {
         printf(" 1 = download cover (GameTDB)\n");
         printf(" 2 = download cheat codes (txtcodes)\n");
     }
     printf(" - = DELETE from drive   B = back\n");
     for (;;) {
         ws_button_t b = ui_wait_button();
-        if (item->id[0] && b == BTN_LEFT) return 4;
-        if (item->id[0] && b == BTN_RIGHT) return 5;
-        if (item->id[0] && b == BTN_1) return 1;
-        if (item->id[0] && b == BTN_2) return 2;
+        if (desktop && item->id[0] && b == BTN_LEFT) return 4;
+        if (desktop && item->id[0] && b == BTN_RIGHT) return 5;
+        if (!desktop && item->id[0] && b == BTN_1) return 1;
+        if (!desktop && item->id[0] && b == BTN_2) return 2;
         if (b == BTN_MINUS) {
             printf("\n Confirm delete '%s'? A = YES, B = NO\n", item->name);
             for (;;) {

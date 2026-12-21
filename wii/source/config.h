@@ -1,9 +1,11 @@
 #ifndef WS_CONFIG_H
 #define WS_CONFIG_H
+#include <stdbool.h>
 
 #define WS_CONFIG_PATH "sd:/apps/wii-store/config.ini"
 
 typedef struct {
+    bool desktop;
     char server[128];   /* es. "http://192.168.1.10:8090" */
     char device[8];     /* "usb", "sd" oppure "" = chiedi */
 } ws_config_t;

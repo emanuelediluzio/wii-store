@@ -32,6 +32,10 @@ int config_load(ws_config_t *cfg, const char *path)
         else if (!strcmp(key, "device"))
             snprintf(cfg->device, sizeof(cfg->device), "%s", val);
     }
+    /* Desktop addresses carry a 32-character access key after the host. */
+    const char *key = strrchr(cfg->server, '/');
+    cfg->desktop = key && strlen(key + 1) == 32 &&
+        strspn(key + 1, "0123456789abcdefABCDEF") == 32;
     fclose(f);
     return 0;
 }

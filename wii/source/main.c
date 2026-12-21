@@ -37,7 +37,7 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
     int sel = 0;
 
     ws_catalog_t cat;
-    ui_message("Loading games from %s ...", cfg->server);
+    ui_message("Loading games ...");
     if (catalog_fetch_filtered(cfg->server, query, cat_filter, &cat) != 0) {
         ui_message("Failed to load games from server.");
         ui_wait_button();
@@ -181,7 +181,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         ws_installed_t cur = items[idx];
         free(items);
 
-        int act = ui_installed_detail(&cur, dev);
+        int act = ui_installed_detail(&cur, cfg->desktop);
         if (act == 1 && cur.id[0]) {
             char dest[256], url[256];
             storage_cover_path(dev, cur.id, dest, sizeof(dest));
@@ -247,7 +247,7 @@ int main(void)
         ws_storage_t *dev = &devs[d];
 
         for (;;) {
-            int mode = ui_select_mode(dev);
+            int mode = ui_select_mode(dev, cfg.desktop);
             if (mode == -2) break;
             if (mode < 0) goto out;
             if (mode == 0)      run_games(&cfg, dev);

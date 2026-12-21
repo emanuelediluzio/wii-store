@@ -139,7 +139,7 @@ static void extract_bracket_id(const char *folder, char *id_out, char *name_out,
         memcpy(name_out, folder, len);
         name_out[len] = '\0';
     } else {
-        snprintf(name_out, nsz, "%s", folder);
+        snprintf(name_out, nsz, "%.*s", (int)nsz - 1, folder);
     }
 }
 
@@ -152,7 +152,7 @@ static void scan_installed_folder(const char *parent, const char *platform,
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
         char full[256];
-        snprintf(full, sizeof(full), "%s/%s", parent, e->d_name);
+        if (snprintf(full, sizeof(full), "%s/%s", parent, e->d_name) >= (int)sizeof(full)) continue;
         struct stat st;
         if (stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
 

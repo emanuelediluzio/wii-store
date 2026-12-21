@@ -110,6 +110,7 @@ int catalog_fetch_detail(const char *server, ws_game_t *g)
     g->state = parse_state(ws_json_str(root, "state", "not_prepared"));
     const ws_json_val_t *parts = ws_json_get(root, "parts");
     int n = ws_json_arr_len(parts);
+    if (n > WS_MAX_PARTS) { ws_json_free(root); return -1; }
     g->part_count = 0;
     for (int i = 0; i < n && g->part_count < WS_MAX_PARTS; i++) {
         const ws_json_val_t *p = ws_json_arr_get(parts, i);
