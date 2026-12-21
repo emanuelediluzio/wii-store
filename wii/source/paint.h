@@ -17,6 +17,7 @@ bool hit(float x, float y, float w, float h);
 void pointer_hide(void);
 void box(float x, float y, float w, float h, float r, u32 color);
 void panel(float x, float y, float w, float h, float r, bool active);
+void game_title(const char *title);
 void label(float x, float y, float size, u32 color, const char *s, float limit);
 void center(float x, float y, float size, u32 color, const char *s, float limit);
 void background(const char *title, const ws_storage_t *dev);

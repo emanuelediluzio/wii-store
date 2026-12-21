@@ -452,11 +452,18 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed,
         float h = 254 + 18 * ease(ticks - start);
         cover(g, server, 163, 242 - h / 2, h);
         label(284, 127, 17, BLUE, g->platform[0] == 'g' ? "NINTENDO GAMECUBE" : "WII", 270);
-        label(284, 163, 25, INK, g->title, 284);
+        game_title(g->title);
         char buf[96];
-        snprintf(buf, sizeof buf, "%s    /    %.2f GiB", g->id, g->size / 1073741824.);
-        label(284, 210, 17, MUTED, buf, 278);
-        label(284, 249, 16, MUTED, installed ? "Already installed" : "Ready to install", 281);
+        if (g->size < (1u << 20))
+            snprintf(buf, sizeof buf, "%s    /    %llu bytes", g->id, (unsigned long long)g->size);
+        else
+            snprintf(buf, sizeof buf, "%s    /    %.2f GiB", g->id, g->size / 1073741824.);
+        label(284, 222, 17, MUTED, buf, 278);
+        label(284, 256, 16, MUTED,
+              installed              ? "Already installed"
+              : g->state == ST_READY ? "Ready to install"
+                                     : "Prepare on computer",
+              281);
         box(284, 312, 268, 52, 26, hit(284, 312, 268, 52) ? 0x008adfff : BLUE);
         center(418, 325, 20, WHITE,
                dev->id == DEV_SD ? (installed ? "Reinstall on SD" : "Install on SD")

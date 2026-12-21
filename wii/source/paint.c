@@ -181,6 +181,38 @@ void center(float x, float y, float size, u32 color, const char *s, float limit)
     label(x - fminf(limit, width(s, size)) / 2, y, size, color, s, limit);
 }
 
+// Keep long disc titles legible from a couch. Prefer a word boundary,
+// then reduce the type size only if two lines would still overflow.
+void game_title(const char *title)
+{
+    char line[65];
+    snprintf(line, sizeof line, "%s", title);
+    for (int size = 25; size >= 17; size -= 2) {
+        if (width(line, size) <= 282) {
+            label(284, 164, size, INK, line, 282);
+            return;
+        }
+        char *split = NULL;
+        for (char *p = line; *p; p++) {
+            if (*p != ' ')
+                continue;
+            *p = 0;
+            bool fits = width(line, size) <= 282;
+            *p = ' ';
+            if (!fits)
+                break;
+            split = p;
+        }
+        if (split && (size == 17 || width(split + 1, size) <= 282)) {
+            *split = 0;
+            label(284, 153, size, INK, line, 282);
+            label(284, 155 + size, size, INK, split + 1, 282);
+            return;
+        }
+    }
+    label(284, 164, 17, INK, line, 282);
+}
+
 void badge(float x, float y, const char *key, const char *text)
 {
     box(x, y, 21, 21, 11, 0xd4e8f6ff);
