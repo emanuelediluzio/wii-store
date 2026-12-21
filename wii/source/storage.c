@@ -61,16 +61,18 @@ void storage_sanitize(const char *in, char *out, int out_len)
 }
 
 int storage_game_dir(const ws_storage_t *dev, const char *title,
-                     const char *game_id, char *out, int out_len)
+                     const char *game_id, const char *platform,
+                     char *out, int out_len)
 {
     char safe[65];
     storage_sanitize(title, safe, sizeof(safe));
 
-    char wbfs[32];
-    snprintf(wbfs, sizeof(wbfs), "%swbfs", dev->root);
-    mkdir(wbfs, 0777);   /* ignora EEXIST */
+    bool is_gc = (platform && strcmp(platform, "gamecube") == 0);
+    char base[48];
+    snprintf(base, sizeof(base), "%s%s", dev->root, is_gc ? "games" : "wbfs");
+    mkdir(base, 0777);
 
-    snprintf(out, out_len, "%s/%s [%s]", wbfs, safe, game_id);
+    snprintf(out, out_len, "%s/%s [%s]", base, safe, game_id);
     if (mkdir(out, 0777) != 0) {
         struct stat st;
         if (stat(out, &st) != 0 || !S_ISDIR(st.st_mode)) return -1;
@@ -78,23 +80,44 @@ int storage_game_dir(const ws_storage_t *dev, const char *title,
     return 0;
 }
 
-bool storage_game_installed(const ws_storage_t *dev, const char *game_id)
+int storage_cover_path(const ws_storage_t *dev, const char *game_id,
+                       char *out, int out_len)
 {
-    /* Il titolo nella cartella può cambiare: cerca qualunque "* [ID]". */
-    char wbfs[32], tag[16], path[512];
-    snprintf(wbfs, sizeof(wbfs), "%swbfs", dev->root);
-    snprintf(tag, sizeof(tag), "[%s]", game_id);
+    char dir[96];
+    snprintf(dir, sizeof(dir), "%sapps", dev->root);
+    mkdir(dir, 0777);
+    snprintf(dir, sizeof(dir), "%sapps/usbloader_gx", dev->root);
+    mkdir(dir, 0777);
+    snprintf(dir, sizeof(dir), "%sapps/usbloader_gx/images", dev->root);
+    mkdir(dir, 0777);
+    snprintf(out, out_len, "%s/%s.png", dir, game_id);
+    return 0;
+}
 
-    DIR *d = opendir(wbfs);
+static bool check_dir_for_id(const char *parent, const char *tag, const char *file)
+{
+    char path[512];
+    DIR *d = opendir(parent);
     if (!d) return false;
     struct dirent *e;
     bool found = false;
     while (!found && (e = readdir(d))) {
         if (!strstr(e->d_name, tag)) continue;
         struct stat st;
-        snprintf(path, sizeof(path), "%s/%s/%s.wbfs", wbfs, e->d_name, game_id);
+        snprintf(path, sizeof(path), "%s/%s/%s", parent, e->d_name, file);
         found = stat(path, &st) == 0;
     }
     closedir(d);
     return found;
+}
+
+bool storage_game_installed(const ws_storage_t *dev, const char *game_id)
+{
+    char wbfs[48], games[48], tag[16], wbfs_file[24];
+    snprintf(wbfs, sizeof(wbfs), "%swbfs", dev->root);
+    snprintf(games, sizeof(games), "%sgames", dev->root);
+    snprintf(tag, sizeof(tag), "[%s]", game_id);
+    snprintf(wbfs_file, sizeof(wbfs_file), "%s.wbfs", game_id);
+    return check_dir_for_id(wbfs, tag, wbfs_file) ||
+           check_dir_for_id(games, tag, "game.iso");
 }

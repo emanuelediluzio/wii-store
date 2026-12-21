@@ -19,9 +19,14 @@ int  storage_init(ws_storage_t devs[DEV_COUNT]);
 void storage_refresh_free(ws_storage_t *dev);
 void storage_shutdown(void);
 
-/* Cartella USB Loader GX: "<root>wbfs/<Titolo> [ID]". Crea le cartelle. */
+/* Target folder: "<root>wbfs/<Title> [ID]" (Wii) or "<root>games/<Title> [ID]" (GC). */
 int  storage_game_dir(const ws_storage_t *dev, const char *title,
-                      const char *game_id, char *out, int out_len);
+                      const char *game_id, const char *platform,
+                      char *out, int out_len);
+
+/* Cover folder: "<root>apps/usbloader_gx/images/<ID>.png". */
+int  storage_cover_path(const ws_storage_t *dev, const char *game_id,
+                        char *out, int out_len);
 
 /* true se il gioco è già installato (esiste <dir>/<ID>.wbfs). */
 bool storage_game_installed(const ws_storage_t *dev, const char *game_id);

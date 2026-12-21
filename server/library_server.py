@@ -46,11 +46,12 @@ GC_MAGIC = 0xC2339F3D       # offset 0x1C in a GameCube disc header
 WBFS_DISC_OFFSET = 0x200    # disc header offset inside a .wbfs file
 ID_RE = re.compile(r"^[A-Z0-9]{6}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-PART_RE = re.compile(r"^[A-Z0-9]{6}\.wb(fs|f[1-9])$")
+PART_RE = re.compile(r"^([A-Z0-9]{6}\.wb(fs|f[1-9])|game\.iso)$")
 CHUNK = 1 << 20
 
 OSC_API_URL = "https://hbb1.oscwii.org/api/v4/contents"
 OSC_TTL_SECONDS = 900
+GAMETDB_COVER_URL = "https://art.gametdb.com/{platform}/cover/{lang}/{game_id}.png"
 
 REGIONS = {
     "E": "USA", "P": "PAL", "J": "JPN", "K": "KOR",
@@ -204,6 +205,9 @@ class Library:
         return out
 
     def parts(self, game_id: str) -> list[dict]:
+        g = self.games.get(game_id)
+        if g and g["platform"] == "gamecube" and g["source"].suffix.lower() == ".iso":
+            return [{"name": "game.iso", "size": g["source"].stat().st_size}]
         d = self.cache / game_id
         if not d.is_dir():
             return []
@@ -224,7 +228,8 @@ class Library:
         out["state"] = self.state(g["id"])
         if detail:
             out["parts"] = self.parts(g["id"])
-            out["install_dir"] = f"wbfs/{safe_dir_name(g['title'])} [{g['id']}]"
+            prefix = "games" if g["platform"] == "gamecube" else "wbfs"
+            out["install_dir"] = f"{prefix}/{safe_dir_name(g['title'])} [{g['id']}]"
             with self.lock:
                 job = self.jobs.get(g["id"])
             if job and job.get("error"):
@@ -232,13 +237,11 @@ class Library:
         return out
 
     def prepare(self, game_id: str) -> str:
-        """Start background conversion to FAT32-split .wbfs. Idempotent."""
+        """Start background conversion to FAT32-split .wbfs (or .iso for GC). Idempotent."""
         g = self.games[game_id]
         st = self.state(game_id)
         if st in ("ready", "preparing"):
             return st
-        if g["platform"] != "wii":
-            raise ValueError("only Wii games are supported for now")
         with self.lock:
             self.jobs[game_id] = {"state": "preparing"}
         threading.Thread(target=self._convert, args=(game_id,), daemon=True).start()
@@ -255,27 +258,41 @@ class Library:
         tmp_iso: Path | None = None
         wit_input = src
         try:
-            if src.name.lower().endswith(".rvz"):
-                if not shutil.which(self.dolphin_tool):
-                    raise RuntimeError(f"'{self.dolphin_tool}' not found (needed for .rvz)")
-                tmp_iso = tmp_dir / f"{game_id}.iso"
-                subprocess.run(
-                    [self.dolphin_tool, "convert", "-f", "iso", "-i", str(src), "-o", str(tmp_iso)],
-                    check=True, capture_output=True, text=True,
-                )
-                wit_input = tmp_iso
+            if g["platform"] == "gamecube":
+                if src.name.lower().endswith(".rvz"):
+                    if not shutil.which(self.dolphin_tool):
+                        raise RuntimeError(f"'{self.dolphin_tool}' not found (needed for .rvz)")
+                    subprocess.run(
+                        [self.dolphin_tool, "convert", "-f", "iso", "-i", str(src), "-o", str(tmp_dir / "game.iso")],
+                        check=True, capture_output=True, text=True,
+                    )
+                else:
+                    shutil.copy2(src, tmp_dir / "game.iso")
+                shutil.rmtree(out_dir, ignore_errors=True)
+                tmp_dir.rename(out_dir)
+                job = None
+            else:
+                if src.name.lower().endswith(".rvz"):
+                    if not shutil.which(self.dolphin_tool):
+                        raise RuntimeError(f"'{self.dolphin_tool}' not found (needed for .rvz)")
+                    tmp_iso = tmp_dir / f"{game_id}.iso"
+                    subprocess.run(
+                        [self.dolphin_tool, "convert", "-f", "iso", "-i", str(src), "-o", str(tmp_iso)],
+                        check=True, capture_output=True, text=True,
+                    )
+                    wit_input = tmp_iso
 
-            cmd = [
-                self.wit, "copy", "--wbfs", "--split", "--split-size",
-                str(4 * 2**30 - 32 * 2**10),
-                "--psel", "data", str(wit_input), str(tmp_dir / f"{game_id}.wbfs"),
-            ]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
-            if tmp_iso and tmp_iso.exists():
-                tmp_iso.unlink()
-            shutil.rmtree(out_dir, ignore_errors=True)
-            tmp_dir.rename(out_dir)
-            job = None
+                cmd = [
+                    self.wit, "copy", "--wbfs", "--split", "--split-size",
+                    str(4 * 2**30 - 32 * 2**10),
+                    "--psel", "data", str(wit_input), str(tmp_dir / f"{game_id}.wbfs"),
+                ]
+                subprocess.run(cmd, check=True, capture_output=True, text=True)
+                if tmp_iso and tmp_iso.exists():
+                    tmp_iso.unlink()
+                shutil.rmtree(out_dir, ignore_errors=True)
+                tmp_dir.rename(out_dir)
+                job = None
         except (OSError, RuntimeError, subprocess.CalledProcessError) as e:
             err = getattr(e, "stderr", None) or str(e)
             job = {"state": "error", "error": err.strip()[-500:]}
@@ -285,6 +302,34 @@ class Library:
                 self.jobs.pop(game_id, None)
             else:
                 self.jobs[game_id] = job
+
+    def get_cover(self, game_id: str) -> Path | None:
+        """Fetch and cache 2D cover PNG from GameTDB."""
+        g = self.games.get(game_id)
+        if not g:
+            return None
+        covers_dir = self.cache / "_covers"
+        covers_dir.mkdir(parents=True, exist_ok=True)
+        dest = covers_dir / f"{game_id}.png"
+        if dest.is_file():
+            return dest
+
+        plat = "wii" if g["platform"] == "wii" else "wii"
+        langs = ["EN", "US"] if g["region"] == "USA" else ["IT", "EN", "US"]
+        if g["region"] == "JPN":
+            langs = ["JA", "EN"]
+        for lang in langs:
+            url = GAMETDB_COVER_URL.format(platform=plat, lang=lang, game_id=game_id)
+            req = urllib.request.Request(url, headers={"User-Agent": "wii-store/0.2"})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = resp.read()
+                if data.startswith(b"\x89PNG"):
+                    dest.write_bytes(data)
+                    return dest
+            except (urllib.error.URLError, OSError):
+                continue
+        return None
 
 
 # ---------------------------------------------------- Open Shop Channel --
@@ -447,6 +492,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.lib.public(g, detail=True)) if g else self._json(404, {"error": "not found"})
         if len(p) == 5 and p[:3] == ["api", "v1", "files"]:
             return self._send_part(p[3], p[4])
+        if len(p) == 4 and p[:3] == ["api", "v1", "covers"] and p[3].endswith(".png"):
+            gid = p[3][:-4]
+            if not ID_RE.match(gid):
+                return self._json(404, {"error": "not found"})
+            cover = self.lib.get_cover(gid)
+            if not cover:
+                return self._json(404, {"error": "cover not found"})
+            return self._send_file(cover, content_type="image/png")
         if p == ["api", "v1", "homebrew"]:
             try:
                 res = self.osc.query(
@@ -490,14 +543,22 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def _send_part(self, game_id: str, name: str) -> None:
-        if not ID_RE.match(game_id) or not PART_RE.match(name) or not name.startswith(game_id):
+        if not ID_RE.match(game_id) or not PART_RE.match(name):
             return self._json(404, {"error": "not found"})
-        path = self.lib.cache / game_id / name
+        if name == "game.iso":
+            g = self.lib.games.get(game_id)
+            if g and g["platform"] == "gamecube" and g["source"].suffix.lower() == ".iso":
+                return self._send_file(g["source"])
+            path = self.lib.cache / game_id / "game.iso"
+        else:
+            if not name.startswith(game_id):
+                return self._json(404, {"error": "not found"})
+            path = self.lib.cache / game_id / name
         if not path.is_file():
             return self._json(404, {"error": "not found"})
         self._send_file(path)
 
-    def _send_file(self, path: Path) -> None:
+    def _send_file(self, path: Path, content_type: str = "application/octet-stream") -> None:
         size = path.stat().st_size
         start, end = 0, size - 1
         rng = self.headers.get("Range")
@@ -514,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             end = min(end, size - 1)
         self.send_response(206 if m else 200)
-        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Type", content_type)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         if m:

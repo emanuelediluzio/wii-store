@@ -71,7 +71,7 @@ python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 | GET  | `/api/v1/homebrew[?q=&category=&refresh=1]` | Open Shop Channel catalog proxy |
 | GET  | `/api/v1/homebrew/<slug>/files` | downloads & extracts OSC zip on server, lists files |
 | GET  | `/api/v1/homebrew/<slug>/file/<relpath>` | serves extracted homebrew file (`Range` supported) |
-| GET  | `/api/v1/covers/<ID>.png` | ⏳ not implemented |
+| GET  | `/api/v1/covers/<ID>.png` | fetches & caches 2D cover PNG from GameTDB |
 
 `state`: `not_prepared` → `preparing` → `ready` (or `error`).
 
@@ -85,27 +85,25 @@ WIILOAD=tcp:<Wii-IP> make run    # sends it to the Homebrew Channel
 ```
 
 To install it: place `boot.dol` + `meta.xml` in `sd:/apps/wii-store/`, along
-with `config.ini`.
+with `config.ini`. To launch it directly from the Wii System Menu as a normal
+channel, see [docs/forwarder.md](docs/forwarder.md).
 
 ## TODO
 
-**For the first end-to-end run**
-- [ ] `http.c`: GET/POST and chunked download with `Range` (see comments in file)
-- [ ] `catalog.c`: JSON parsing (recommended: copy cJSON into `source/`)
-- [ ] compile with devkitPPC and fix any build errors
-- [ ] real hardware test: your backup → server → Wii → USB Loader GX detects and boots it
-- [ ] verify `wit` options used (`--split-size`, `--psel data`)
+**Implemented**
+- [x] `http.c`: GET/POST and chunked download with `Range`
+- [x] `ws_json.c` / `catalog.c`: JSON parsing, search (`?q=`), and categories
+- [x] `install.c`: clean cancellation (`B` → `INST_CANCELLED`), preparation wait + cancel
+- [x] Covers: server caches 2D covers from GameTDB and Wii saves them for USB Loader GX
+- [x] GameCube games → `/games/Title [ID]/game.iso` for Nintendont
+- [x] `.rvz` / `.nkit.iso` support on the server (via `dolphin-tool` + `wit`)
+- [x] Homebrew section: Open Shop Channel proxy (`GET /api/v1/homebrew`)
+- [x] GameCube controller support (`PAD_*`) alongside Wii Remote
 
-**Later**
-- [ ] clean cancellation (B button) and `INST_CANCELLED`
-- [ ] preparation wait screen with progress message and cancel
-- [ ] covers: server fetches once from GameTDB and serves them; Wii also copies
-      them to USB Loader GX's covers folder
+**Next**
+- [ ] compile with devkitPPC and test on real Wii hardware
 - [ ] graphical UI with GRRLIB (cover grid, IR pointer)
-- [ ] Classic and GameCube controller support
-- [ ] GameCube games → `/games/Title [ID]/game.iso` for Nintendont
-- [ ] `.rvz` / `.nkit` support on the server
-- [ ] homebrew section: server proxies Open Shop Channel (HTTPS → HTTP over LAN)
+- [ ] Classic Controller support
 - [ ] mobile web UI on the server to queue installations from a phone
 - [ ] NTFS partitions (currently FAT32 only)
 

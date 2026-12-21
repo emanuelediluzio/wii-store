@@ -17,6 +17,7 @@ void ui_init(void)
 {
     VIDEO_Init();
     WPAD_Init();
+    PAD_Init();
     rmode = VIDEO_GetPreferredMode(NULL);
     xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
     console_init(xfb, 20, 20, rmode->fbWidth, rmode->xfbHeight,
@@ -45,10 +46,29 @@ static ws_button_t map(u32 d)
     return BTN_NONE;
 }
 
+static ws_button_t map_gc(u16 d)
+{
+    if (d & PAD_BUTTON_UP)    return BTN_UP;
+    if (d & PAD_BUTTON_DOWN)  return BTN_DOWN;
+    if (d & PAD_BUTTON_LEFT)  return BTN_LEFT;
+    if (d & PAD_BUTTON_RIGHT) return BTN_RIGHT;
+    if (d & PAD_BUTTON_A)     return BTN_A;
+    if (d & PAD_BUTTON_B)     return BTN_B;
+    if (d & PAD_BUTTON_START) return BTN_HOME;
+    if (d & PAD_TRIGGER_R)    return BTN_PLUS;
+    if (d & PAD_TRIGGER_L)    return BTN_MINUS;
+    if (d & PAD_BUTTON_X)     return BTN_1;
+    if (d & PAD_BUTTON_Y)     return BTN_2;
+    return BTN_NONE;
+}
+
 ws_button_t ui_poll_button(void)
 {
     WPAD_ScanPads();
-    return map(WPAD_ButtonsDown(0));
+    ws_button_t b = map(WPAD_ButtonsDown(0));
+    if (b != BTN_NONE) return b;
+    PAD_ScanPads();
+    return map_gc(PAD_ButtonsDown(0));
 }
 
 ws_button_t ui_wait_button(void)

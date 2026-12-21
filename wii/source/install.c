@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "install.h"
+#include "ui.h"
 
 #define SPACE_MARGIN (64ULL << 20)   /* 64 MiB di margine */
 
@@ -21,9 +22,11 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
     if (g->state == ST_NOT_PREPARED && catalog_prepare(server, g) != 0)
         return INST_SERVER_ERROR;
     while (g->state == ST_PREPARING) {
-        /* TODO: mostrare "il server sta preparando il gioco..." e permettere
-         *       di annullare con B (la conversione con wit richiede minuti). */
-        sleep(2);
+        ui_message("Preparing %s on server... (B = cancel)", g->title);
+        for (int i = 0; i < 20; i++) {
+            if (ui_poll_button() == BTN_B) return INST_CANCELLED;
+            usleep(100000);
+        }
         if (catalog_fetch_detail(server, g) != 0) return INST_SERVER_ERROR;
     }
     if (g->state != ST_READY || g->part_count == 0) return INST_PREPARE_FAILED;
@@ -36,7 +39,7 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
 
     /* 3. cartella */
     char dir[256];
-    if (storage_game_dir(dev, g->title, g->id, dir, sizeof(dir)) != 0)
+    if (storage_game_dir(dev, g->title, g->id, g->platform, dir, sizeof(dir)) != 0)
         return INST_DOWNLOAD_FAILED;
 
     /* 4. download: prima le parti .wbf1.., per ultima la .wbfs */
@@ -64,8 +67,13 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
         if (rename(tmp_path, final_path) != 0) return INST_DOWNLOAD_FAILED;
     }
 
-    /* TODO: scaricare la copertina in <root>wbfs/../images/<ID>.png
-     *       (cartella delle copertine di USB Loader GX, da verificare). */
+    /* Best-effort cover download from GameTDB via home server */
+    char cover_path[256], cover_url[256];
+    if (storage_cover_path(dev, g->id, cover_path, sizeof(cover_path)) == 0 &&
+        file_size(cover_path) == 0) {
+        snprintf(cover_url, sizeof(cover_url), "%s/api/v1/covers/%s.png", server, g->id);
+        http_download(cover_url, cover_path, 0, 0, NULL, NULL);
+    }
     storage_refresh_free(dev);
     return INST_OK;
 }
