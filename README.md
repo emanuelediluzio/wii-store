@@ -5,10 +5,48 @@
 
 Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Linux. Choose the folders your Wii can browse in the native desktop folder picker. Open those folders and select games on your console. The computer prepares the files and the Wii writes them directly to a FAT32 USB drive or SD card. You can also send supported saves back to the computer before making room for another game.
 
+## Download Wii Store
+
+Get the [Wii Homebrew package](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Homebrew.zip) and the desktop app for your computer.
+
+| [macOS · Apple silicon](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-macOS-arm64.dmg) | [Windows · x64](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Windows-x86_64.exe) | [Linux · x64](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Linux-x86_64.tar.gz) |
+| --- | --- | --- |
+| Open the DMG and copy Wii Store to Applications. | Run the EXE. | Extract the archive and run `./wii-store-pc`. |
+
+[Release notes and checksums](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.1.0) · These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
+
+## From your computer to your Wii
+
+| Choose folders on macOS | Check the indexed games |
+| --- | --- |
+| ![Wii Store on macOS with the Games folder selected](assets/screenshots/mac-folders.jpg) | ![Library section of the desktop window showing six sample entries](assets/screenshots/mac-library.jpg) |
+
+<details>
+<summary>Inside the macOS disk image</summary>
+
+![The mounted DMG with Wii Store and the Applications shortcut](assets/screenshots/mac-installer.jpg)
+
+</details>
+
+| Open a platform folder | Browse its subfolders |
+| --- | --- |
+| ![Games folder with Wii highlighted below GameCube](assets/screenshots/platforms.jpg) | ![Adventure and Racing inside the Wii folder](assets/screenshots/wii-folders.jpg) |
+| **Preview a Wii game** | **Preview a GameCube game** |
+| ![The Adventure folder showing Super Mario Galaxy with 3D cover art](assets/screenshots/wii-games.jpg) | ![Mario Kart Double Dash selected in the GameCube list](assets/screenshots/gamecube.jpg) |
+
+<details>
+<summary>Game details before installation</summary>
+
+![The Wind Waker details with the install and back controls](assets/screenshots/game-details.jpg)
+
+</details>
+
+These captures show the installed macOS app and the release `boot.dol` running in Dolphin 2609b. The test library used synthetic disc headers, so the detail screen shows 0.00 GiB. The desktop and emulator ran on the same Mac. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
+
 ## Get started
 
-1. **Download both apps.** Open the latest successful [Desktop build](https://github.com/emanuelediluzio/wii-store/actions/workflows/desktop.yml) and [Wii build](https://github.com/emanuelediluzio/wii-store/actions/workflows/wii.yml). Sign in to GitHub and download the artifacts at the bottom of each run. Extract the outer ZIP files.
-2. **Open Wii Store on the computer.** Run the Windows x64 executable, unpack the macOS Apple silicon app, or extract the Linux x64 tarball and run `./wii-store-pc`. These are development builds without a publisher certificate. The desktop app runs without Python.
+1. **Open the desktop app** using the package for your operating system. No Python installation is required.
+2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
 3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare the SD card.** Copy the Wii package's `apps` folder to the card root. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/`. Keep a copy of any existing configuration before replacing it.
 5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Games Library**. Use **A** to open a shared folder and **B** to go up one level. Press **1** to search or **Left/Right** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and **A** again to install. **B** cancels a download. Select the same game again to resume it.
