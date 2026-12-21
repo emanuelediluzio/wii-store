@@ -1,11 +1,12 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <string.h>
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 #include "ui.h"
 
-#define PAGE 18   /* righe di lista visibili nella console */
+#define PAGE 16
 
 static void *xfb;
 static GXRModeObj *rmode;
@@ -39,7 +40,8 @@ static ws_button_t map(u32 d)
     if (d & WPAD_BUTTON_HOME)  return BTN_HOME;
     if (d & WPAD_BUTTON_PLUS)  return BTN_PLUS;
     if (d & WPAD_BUTTON_MINUS) return BTN_MINUS;
-    /* TODO: Classic Controller e controller GameCube (PAD_ButtonsDown) */
+    if (d & WPAD_BUTTON_1)     return BTN_1;
+    if (d & WPAD_BUTTON_2)     return BTN_2;
     return BTN_NONE;
 }
 
@@ -70,19 +72,65 @@ static void gib(uint64_t b, char *out, int n)
     snprintf(out, n, "%.2f GiB", (double)b / (1ULL << 30));
 }
 
+bool ui_input_text(const char *prompt, char *buf, int max_len)
+{
+    static const char charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+    const int nchars = (int)(sizeof(charset) - 1);
+    int pos = 0;
+    int len = (int)strlen(buf);
+
+    for (;;) {
+        cls();
+        printf("wii-store  -  %s\n\n", prompt);
+        printf(" Query: [%s_]\n\n", buf);
+        printf(" Pick char: ");
+        for (int i = 0; i < nchars; i++) {
+            if (i == pos) printf("[%c]", charset[i] == ' ' ? '_' : charset[i]);
+            else printf(" %c ", charset[i] == ' ' ? '_' : charset[i]);
+            if ((i + 1) % 13 == 0) printf("\n            ");
+        }
+        printf("\n\n LEFT/RIGHT = char   A = add   B = backspace   + = search   - = clear   HOME = cancel\n");
+
+        switch (ui_wait_button()) {
+        case BTN_LEFT:  pos = (pos + nchars - 1) % nchars; break;
+        case BTN_RIGHT: pos = (pos + 1) % nchars; break;
+        case BTN_UP:    pos = (pos + nchars - 13) % nchars; break;
+        case BTN_DOWN:  pos = (pos + 13) % nchars; break;
+        case BTN_A:
+            if (len < max_len - 1) {
+                buf[len++] = charset[pos];
+                buf[len] = '\0';
+            }
+            break;
+        case BTN_B:
+            if (len > 0) buf[--len] = '\0';
+            break;
+        case BTN_MINUS:
+            len = 0;
+            buf[0] = '\0';
+            break;
+        case BTN_PLUS:
+            return true;
+        case BTN_HOME:
+            return false;
+        default: break;
+        }
+    }
+}
+
 int ui_select_device(ws_storage_t devs[DEV_COUNT])
 {
     int sel = 0;
     for (;;) {
         cls();
-        printf("wii-store  -  scegli la periferica\n\n");
+        printf("wii-store  -  select target drive\n\n");
         for (int i = 0; i < DEV_COUNT; i++) {
             char fr[24] = "-";
             if (devs[i].mounted) gib(devs[i].free_bytes, fr, sizeof(fr));
-            printf(" %c %-4s %s  libero: %s\n", i == sel ? '>' : ' ',
-                   devs[i].name, devs[i].mounted ? "ok      " : "assente ", fr);
+            printf(" %c %-4s %s  free: %s\n", i == sel ? '>' : ' ',
+                   devs[i].name, devs[i].mounted ? "ready   " : "missing ", fr);
         }
-        printf("\n A = scegli   HOME = esci\n");
+        printf("\n A = select   HOME = exit\n");
         switch (ui_wait_button()) {
         case BTN_UP:   sel = (sel + DEV_COUNT - 1) % DEV_COUNT; break;
         case BTN_DOWN: sel = (sel + 1) % DEV_COUNT; break;
@@ -93,31 +141,63 @@ int ui_select_device(ws_storage_t devs[DEV_COUNT])
     }
 }
 
-int ui_game_list(const ws_catalog_t *cat, int sel, const ws_storage_t *dev)
+int ui_select_mode(const ws_storage_t *dev)
 {
-    if (cat->count == 0) {
-        cls();
-        printf("La libreria è vuota (o il server non risponde).\n\nB = indietro\n");
-        ui_wait_button();
-        return -1;
-    }
+    int sel = 0;
+    const char *modes[2] = {
+        "Games Library (home server -> WBFS)",
+        "Homebrew Apps (Open Shop Channel)"
+    };
     for (;;) {
         cls();
-        printf("wii-store  -  libreria (%d giochi)  ->  %s\n\n", cat->count, dev->name);
-        int top = sel - sel % PAGE;
-        for (int i = top; i < cat->count && i < top + PAGE; i++) {
-            const ws_game_t *g = &cat->games[i];
-            printf(" %c %s  %-40.40s %s\n", i == sel ? '>' : ' ',
-                   g->id, g->title, storage_game_installed(dev, g->id) ? "[installato]" : "");
+        printf("wii-store  -  target: %s\n\n", dev->name);
+        for (int i = 0; i < 2; i++)
+            printf(" %c %s\n", i == sel ? '>' : ' ', modes[i]);
+        printf("\n A = open   B = change drive   HOME = exit\n");
+        switch (ui_wait_button()) {
+        case BTN_UP:   sel = (sel + 1) % 2; break;
+        case BTN_DOWN: sel = (sel + 1) % 2; break;
+        case BTN_A:    return sel;
+        case BTN_B:    return -2;
+        case BTN_HOME: return -1;
+        default: break;
         }
-        printf("\n A = dettagli   B = cambia periferica   +/- = pagina   HOME = esci\n");
+    }
+}
+
+int ui_game_list(const ws_catalog_t *cat, int sel,
+                 const ws_storage_t *dev, const char *query, const char *cat_filter)
+{
+    if (sel >= cat->count && cat->count > 0) sel = cat->count - 1;
+    if (sel < 0) sel = 0;
+    for (;;) {
+        cls();
+        printf("wii-store [Games] (%d) -> %s | Cat: %s | Search: %s\n\n",
+               cat->count, dev->name,
+               (cat_filter && cat_filter[0]) ? cat_filter : "ALL",
+               (query && query[0]) ? query : "-");
+        if (cat->count == 0) {
+            printf(" (No games match your filter.)\n");
+        } else {
+            int top = sel - sel % PAGE;
+            for (int i = top; i < cat->count && i < top + PAGE; i++) {
+                const ws_game_t *g = &cat->games[i];
+                printf(" %c %s  %-38.38s %s\n", i == sel ? '>' : ' ',
+                       g->id, g->title,
+                       storage_game_installed(dev, g->id) ? "[installed]" : "");
+            }
+        }
+        printf("\n A=details  1=search  LEFT/RIGHT=category  +/-=page  B=back  HOME=exit\n");
         switch (ui_wait_button()) {
         case BTN_UP:    if (sel > 0) sel--; break;
         case BTN_DOWN:  if (sel < cat->count - 1) sel++; break;
-        case BTN_PLUS:  sel = sel + PAGE < cat->count ? sel + PAGE : cat->count - 1; break;
+        case BTN_PLUS:  if (cat->count > 0) sel = sel + PAGE < cat->count ? sel + PAGE : cat->count - 1; break;
         case BTN_MINUS: sel = sel - PAGE > 0 ? sel - PAGE : 0; break;
-        case BTN_A:     return sel;
-        case BTN_B:     return -2;   /* torna alla scelta periferica */
+        case BTN_A:     if (cat->count > 0) return sel; break;
+        case BTN_1:     return -3;
+        case BTN_LEFT:  return -4;
+        case BTN_RIGHT: return -5;
+        case BTN_B:     return -2;
         case BTN_HOME:  return -1;
         default: break;
         }
@@ -131,12 +211,66 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed)
     gib(dev->free_bytes, fr, sizeof(fr));
     cls();
     printf("%s\n\n", g->title);
-    printf(" ID:          %s\n", g->id);
-    printf(" Piattaforma: %s   Regione: %s\n", g->platform, g->region);
-    printf(" Dimensione:  %s   Libero su %s: %s\n", sz, dev->name, fr);
-    printf(" Stato:       %s\n\n", installed ? "già installato" : "non installato");
-    /* TODO: copertina, descrizione (da GameTDB, via server di casa). */
-    printf(" A = %s   B = indietro\n", installed ? "reinstalla" : "installa");
+    printf(" ID:       %s   Category: %s\n", g->id, g->category);
+    printf(" Platform: %s   Region:   %s\n", g->platform, g->region);
+    printf(" Size:     %s   Free on %s: %s\n", sz, dev->name, fr);
+    printf(" Status:   %s\n\n", installed ? "already installed" : "not installed");
+    printf(" A = %s   B = back\n", installed ? "reinstall" : "install");
+    for (;;) {
+        ws_button_t b = ui_wait_button();
+        if (b == BTN_A) return true;
+        if (b == BTN_B || b == BTN_HOME) return false;
+    }
+}
+
+int ui_hb_list(const ws_hb_catalog_t *cat, int sel,
+               const ws_storage_t *dev, const char *query, const char *cat_filter)
+{
+    if (sel >= cat->count && cat->count > 0) sel = cat->count - 1;
+    if (sel < 0) sel = 0;
+    for (;;) {
+        cls();
+        printf("wii-store [Homebrew OSC] (%d) -> %s | Cat: %s | Search: %s\n\n",
+               cat->count, dev->name,
+               (cat_filter && cat_filter[0]) ? cat_filter : "ALL",
+               (query && query[0]) ? query : "-");
+        if (cat->count == 0) {
+            printf(" (No homebrew apps match your filter.)\n");
+        } else {
+            int top = sel - sel % PAGE;
+            for (int i = top; i < cat->count && i < top + PAGE; i++) {
+                const ws_homebrew_t *a = &cat->apps[i];
+                printf(" %c %-28.28s [%-10.10s] %s\n", i == sel ? '>' : ' ',
+                       a->display_name, a->category, a->author);
+            }
+        }
+        printf("\n A=details  1=search  LEFT/RIGHT=category  +/-=page  B=back  HOME=exit\n");
+        switch (ui_wait_button()) {
+        case BTN_UP:    if (sel > 0) sel--; break;
+        case BTN_DOWN:  if (sel < cat->count - 1) sel++; break;
+        case BTN_PLUS:  if (cat->count > 0) sel = sel + PAGE < cat->count ? sel + PAGE : cat->count - 1; break;
+        case BTN_MINUS: sel = sel - PAGE > 0 ? sel - PAGE : 0; break;
+        case BTN_A:     if (cat->count > 0) return sel; break;
+        case BTN_1:     return -3;
+        case BTN_LEFT:  return -4;
+        case BTN_RIGHT: return -5;
+        case BTN_B:     return -2;
+        case BTN_HOME:  return -1;
+        default: break;
+        }
+    }
+}
+
+bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev)
+{
+    cls();
+    printf("%s (%s)\n\n", hb->display_name, hb->name);
+    printf(" Category: %s\n", hb->category);
+    printf(" Author:   %s\n", hb->author);
+    printf(" Size:     %llu KiB\n", (unsigned long long)(hb->archive_size >> 10));
+    printf(" Target:   %sapps/%s/\n\n", dev->root, hb->name);
+    printf(" %s\n\n", hb->short_desc);
+    printf(" A = install   B = back\n");
     for (;;) {
         ws_button_t b = ui_wait_button();
         if (b == BTN_A) return true;
@@ -151,9 +285,9 @@ int ui_progress(uint64_t done, uint64_t total, void *user)
     int pct = total ? (int)(done * 100 / total) : 0;
     if (pct != last) {
         last = pct;
-        printf("\r Download: %3d%%  (%llu / %llu MiB)   B = annulla ",
-               pct, (unsigned long long)(done >> 20), (unsigned long long)(total >> 20));
+        printf("\r Download: %3d%%  (%llu / %llu KiB)   B = cancel ",
+               pct, (unsigned long long)(done >> 10), (unsigned long long)(total >> 10));
         fflush(stdout);
     }
-    return ui_poll_button() == BTN_B;   /* != 0 annulla */
+    return ui_poll_button() == BTN_B;
 }

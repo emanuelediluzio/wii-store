@@ -1,63 +1,71 @@
 #!/usr/bin/env python3
-"""wii-store — server della libreria (gira sul Linux di casa).
+"""wii-store — home library & Open Shop Channel proxy server.
 
-Espone alla Wii, in rete locale o via Tailscale, il catalogo dei TUOI backup:
-le copie dei dischi che possiedi, fatte con CleanRip (o con un lettore
-compatibile sul PC) e messe in una cartella.
+Exposes over LAN / Tailscale:
+  1. Your personal disc backups (.iso, .wbfs, .nkit.iso, .rvz), converted on
+     demand into FAT32-split .wbfs via `wit` (and `dolphin-tool` for .rvz).
+  2. Search & category filtering for the Wii client.
+  3. An HTTP proxy/cache for the Open Shop Channel (HTTPS -> HTTP in LAN) so
+     the Wii can browse, search, and install homebrew apps directly.
 
-Cosa fa:
-  * scansiona la cartella della libreria (.iso, .wbfs) e legge ID e titolo
-    dall'header del disco;
-  * su richiesta prepara il gioco nel formato che vuole USB Loader GX
-    (.wbfs diviso in parti da 4 GiB per FAT32) usando `wit`
-    (Wiimms ISO Tools), e lo tiene in una cache;
-  * serve i file preparati con supporto a Range (download riprendibili).
+API (JSON, v1):
+  GET  /api/v1/games[?q=&platform=&region=&category=]
+  GET  /api/v1/categories
+  GET  /api/v1/games/<ID>
+  POST /api/v1/games/<ID>/prepare
+  GET  /api/v1/files/<ID>/<name>          (Range supported)
+  POST /api/v1/rescan
+  GET  /api/v1/homebrew[?q=&category=&refresh=1]
+  GET  /api/v1/homebrew/<slug>/files
+  GET  /api/v1/homebrew/<slug>/file/<relpath>
 
-API (JSON, versione 1):
-  GET  /api/v1/games                  catalogo
-  GET  /api/v1/games/<ID>             dettaglio + stato preparazione + parti
-  POST /api/v1/games/<ID>/prepare     avvia la conversione in .wbfs
-  GET  /api/v1/files/<ID>/<nome>      scarica una parte (Range supportato)
-  GET  /api/v1/covers/<ID>.png        copertina (TODO)
-
-Solo libreria standard. Nessuna autenticazione: NON esporlo su internet,
-solo LAN / tailnet.
+Stdlib only. No authentication: keep on LAN / tailnet only.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-WII_MAGIC = 0x5D1C9EA3      # offset 0x18 nell'header di un disco Wii
-GC_MAGIC = 0xC2339F3D       # offset 0x1C nell'header di un disco GameCube
-WBFS_DISC_OFFSET = 0x200    # in un file .wbfs l'header del disco sta qui
+WII_MAGIC = 0x5D1C9EA3      # offset 0x18 in a Wii disc header
+GC_MAGIC = 0xC2339F3D       # offset 0x1C in a GameCube disc header
+WBFS_DISC_OFFSET = 0x200    # disc header offset inside a .wbfs file
 ID_RE = re.compile(r"^[A-Z0-9]{6}$")
+SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 PART_RE = re.compile(r"^[A-Z0-9]{6}\.wb(fs|f[1-9])$")
 CHUNK = 1 << 20
 
-REGIONS = {"E": "USA", "P": "PAL", "J": "JPN", "K": "KOR",
-           "D": "PAL", "F": "PAL", "I": "PAL", "S": "PAL", "X": "PAL", "Y": "PAL"}
+OSC_API_URL = "https://hbb1.oscwii.org/api/v4/contents"
+OSC_TTL_SECONDS = 900
+
+REGIONS = {
+    "E": "USA", "P": "PAL", "J": "JPN", "K": "KOR",
+    "D": "PAL", "F": "PAL", "I": "PAL", "S": "PAL", "X": "PAL", "Y": "PAL",
+}
 
 
-# ---------------------------------------------------------------- libreria --
+def safe_dir_name(title: str) -> str:
+    """Sanitize a title into a valid FAT32 folder name."""
+    s = re.sub(r'[\\/:*?"<>|]', "", title)
+    s = re.sub(r"\s+", " ", s).strip(" .")
+    return s[:64] or "Game"
 
-def read_disc_header(path: Path) -> dict | None:
-    """Legge ID, titolo e tipo dall'header del disco. None se non è un disco."""
-    base = WBFS_DISC_OFFSET if path.suffix.lower() == ".wbfs" else 0
-    try:
-        with path.open("rb") as f:
-            f.seek(base)
-            hdr = f.read(0x60)
-    except OSError:
-        return None
+
+def _parse_disc_header_bytes(hdr: bytes) -> dict | None:
     if len(hdr) < 0x60:
         return None
     wii = struct.unpack(">I", hdr[0x18:0x1C])[0] == WII_MAGIC
@@ -68,42 +76,141 @@ def read_disc_header(path: Path) -> dict | None:
     if not ID_RE.match(game_id):
         return None
     title = hdr[0x20:0x60].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
+    platform = "wii" if wii else "gamecube"
     return {
         "id": game_id,
         "title": title or game_id,
-        "platform": "wii" if wii else "gamecube",
+        "platform": platform,
         "region": REGIONS.get(game_id[3], "?"),
     }
 
 
+def _read_rvz_header_with_dolphin(path: Path, dolphin_tool: str) -> dict | None:
+    if not shutil.which(dolphin_tool):
+        return None
+    try:
+        res = subprocess.run(
+            [dolphin_tool, "header", "-i", str(path)],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    game_id = ""
+    title = ""
+    for line in res.stdout.splitlines():
+        k, _, v = line.partition(":")
+        k = k.strip().lower()
+        v = v.strip()
+        if k == "game id":
+            game_id = v.upper()
+        elif k in ("internal name", "title"):
+            title = v
+    if not ID_RE.match(game_id):
+        return None
+    return {
+        "id": game_id,
+        "title": title or game_id,
+        "platform": "wii",
+        "region": REGIONS.get(game_id[3], "?"),
+    }
+
+
+def read_disc_header(path: Path, root: Path, dolphin_tool: str = "dolphin-tool") -> dict | None:
+    """Read ID, title, platform, and category from a disc image."""
+    name_low = path.name.lower()
+    if name_low.endswith(".rvz"):
+        info = _read_rvz_header_with_dolphin(path, dolphin_tool)
+        if info is None:
+            return None
+    else:
+        base = WBFS_DISC_OFFSET if path.suffix.lower() == ".wbfs" else 0
+        try:
+            with path.open("rb") as f:
+                f.seek(base)
+                hdr = f.read(0x60)
+        except OSError:
+            return None
+        info = _parse_disc_header_bytes(hdr)
+        if info is None:
+            return None
+
+    # Use immediate subfolder under library root as category when present
+    try:
+        rel = path.relative_to(root)
+        category = rel.parts[0] if len(rel.parts) > 1 else info["platform"].upper()
+    except ValueError:
+        category = info["platform"].upper()
+    info["category"] = category
+    return info
+
+
 class Library:
-    def __init__(self, root: Path, cache: Path, wit: str):
-        self.root, self.cache, self.wit = root, cache, wit
+    SUPPORTED_SUFFIXES = (".iso", ".wbfs", ".rvz")
+
+    def __init__(self, root: Path, cache: Path, wit: str, dolphin_tool: str = "dolphin-tool"):
+        self.root = root
+        self.cache = cache
+        self.wit = wit
+        self.dolphin_tool = dolphin_tool
         self.games: dict[str, dict] = {}
-        self.jobs: dict[str, dict] = {}     # ID -> {"state", "error"}
+        self.jobs: dict[str, dict] = {}
         self.lock = threading.Lock()
 
     def scan(self) -> None:
-        games = {}
+        games: dict[str, dict] = {}
+        if not self.root.exists():
+            with self.lock:
+                self.games = games
+            return
         for p in sorted(self.root.rglob("*")):
-            if p.suffix.lower() not in (".iso", ".wbfs") or not p.is_file():
+            if not p.is_file():
                 continue
-            info = read_disc_header(p)
+            low = p.name.lower()
+            if not (low.endswith(self.SUPPORTED_SUFFIXES) or low.endswith(".nkit.iso")):
+                continue
+            info = read_disc_header(p, self.root, self.dolphin_tool)
             if info is None:
                 continue
             info["source"] = p
             info["size"] = p.stat().st_size
             games.setdefault(info["id"], info)
-        # TODO: .rvz / .nkit.iso (wit non li legge tutti: valutare dolphin-tool)
         with self.lock:
             self.games = games
+
+    def categories(self) -> list[str]:
+        with self.lock:
+            cats = {g["category"] for g in self.games.values()}
+        return sorted(cats)
+
+    def query_games(self, q: str = "", platform: str = "", region: str = "", category: str = "") -> list[dict]:
+        q_low = q.strip().lower()
+        plat_low = platform.strip().lower()
+        reg_up = region.strip().upper()
+        cat_low = category.strip().lower()
+        with self.lock:
+            items = list(self.games.values())
+        out = []
+        for g in items:
+            if q_low and q_low not in g["title"].lower() and q_low not in g["id"].lower():
+                continue
+            if plat_low and g["platform"].lower() != plat_low:
+                continue
+            if reg_up and g["region"].upper() != reg_up:
+                continue
+            if cat_low and g["category"].lower() != cat_low:
+                continue
+            out.append(self.public(g))
+        out.sort(key=lambda x: x["title"].lower())
+        return out
 
     def parts(self, game_id: str) -> list[dict]:
         d = self.cache / game_id
         if not d.is_dir():
             return []
-        return [{"name": p.name, "size": p.stat().st_size}
-                for p in sorted(d.iterdir()) if PART_RE.match(p.name)]
+        return [
+            {"name": p.name, "size": p.stat().st_size}
+            for p in sorted(d.iterdir()) if PART_RE.match(p.name)
+        ]
 
     def state(self, game_id: str) -> str:
         with self.lock:
@@ -113,11 +220,10 @@ class Library:
         return "ready" if self.parts(game_id) else "not_prepared"
 
     def public(self, g: dict, detail: bool = False) -> dict:
-        out = {k: g[k] for k in ("id", "title", "platform", "region", "size")}
+        out = {k: g[k] for k in ("id", "title", "platform", "region", "category", "size")}
         out["state"] = self.state(g["id"])
         if detail:
             out["parts"] = self.parts(g["id"])
-            # Cartella e nome che USB Loader GX si aspetta sulla periferica.
             out["install_dir"] = f"wbfs/{safe_dir_name(g['title'])} [{g['id']}]"
             with self.lock:
                 job = self.jobs.get(g["id"])
@@ -126,15 +232,13 @@ class Library:
         return out
 
     def prepare(self, game_id: str) -> str:
-        """Avvia (in background) la conversione in .wbfs diviso. Idempotente."""
+        """Start background conversion to FAT32-split .wbfs. Idempotent."""
         g = self.games[game_id]
         st = self.state(game_id)
         if st in ("ready", "preparing"):
             return st
         if g["platform"] != "wii":
-            # TODO: i giochi GameCube vanno in /games/<Titolo> [ID]/game.iso
-            #       (Nintendont), senza conversione. Da gestire a parte.
-            raise ValueError("per ora solo giochi Wii")
+            raise ValueError("only Wii games are supported for now")
         with self.lock:
             self.jobs[game_id] = {"state": "preparing"}
         threading.Thread(target=self._convert, args=(game_id,), daemon=True).start()
@@ -142,20 +246,37 @@ class Library:
 
     def _convert(self, game_id: str) -> None:
         g = self.games[game_id]
+        src: Path = g["source"]
         out_dir = self.cache / game_id
         tmp_dir = self.cache / f".{game_id}.tmp"
         shutil.rmtree(tmp_dir, ignore_errors=True)
         tmp_dir.mkdir(parents=True)
-        # wit: .wbfs diviso a 4 GiB - 32 KiB (limite FAT32), rimuove le
-        # partizioni di aggiornamento per risparmiare spazio.
-        cmd = [self.wit, "copy", "--wbfs", "--split", "--split-size", str(4 * 2**30 - 32 * 2**10),
-               "--psel", "data", str(g["source"]), str(tmp_dir / f"{game_id}.wbfs")]
+
+        tmp_iso: Path | None = None
+        wit_input = src
         try:
+            if src.name.lower().endswith(".rvz"):
+                if not shutil.which(self.dolphin_tool):
+                    raise RuntimeError(f"'{self.dolphin_tool}' not found (needed for .rvz)")
+                tmp_iso = tmp_dir / f"{game_id}.iso"
+                subprocess.run(
+                    [self.dolphin_tool, "convert", "-f", "iso", "-i", str(src), "-o", str(tmp_iso)],
+                    check=True, capture_output=True, text=True,
+                )
+                wit_input = tmp_iso
+
+            cmd = [
+                self.wit, "copy", "--wbfs", "--split", "--split-size",
+                str(4 * 2**30 - 32 * 2**10),
+                "--psel", "data", str(wit_input), str(tmp_dir / f"{game_id}.wbfs"),
+            ]
             subprocess.run(cmd, check=True, capture_output=True, text=True)
+            if tmp_iso and tmp_iso.exists():
+                tmp_iso.unlink()
             shutil.rmtree(out_dir, ignore_errors=True)
             tmp_dir.rename(out_dir)
             job = None
-        except (OSError, subprocess.CalledProcessError) as e:
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as e:
             err = getattr(e, "stderr", None) or str(e)
             job = {"state": "error", "error": err.strip()[-500:]}
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -166,18 +287,132 @@ class Library:
                 self.jobs[game_id] = job
 
 
-def safe_dir_name(title: str) -> str:
-    """Titolo valido come nome di cartella FAT32."""
-    s = re.sub(r'[\\/:*?"<>|]', "", title)
-    s = re.sub(r"\s+", " ", s).strip(" .")
-    return s[:64] or "Game"
+# ---------------------------------------------------- Open Shop Channel --
+
+class OscProxy:
+    """Caches Open Shop Channel v4 catalog and extracts requested app zips."""
+
+    def __init__(self, cache_dir: Path, api_url: str = OSC_API_URL):
+        self.cache_dir = cache_dir
+        self.api_url = api_url
+        self.lock = threading.Lock()
+        self._apps: list[dict] = []
+        self._by_slug: dict[str, dict] = {}
+        self._fetched_at: float = 0.0
+
+    def _ensure_catalog(self, force: bool = False) -> list[dict]:
+        now = time.time()
+        with self.lock:
+            if not force and self._apps and (now - self._fetched_at) < OSC_TTL_SECONDS:
+                return self._apps
+
+        req = urllib.request.Request(
+            self.api_url,
+            headers={"User-Agent": "wii-store/0.2"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+
+        apps = []
+        by_slug = {}
+        for item in raw:
+            slug = item.get("slug") or ""
+            if not SLUG_RE.match(slug):
+                continue
+            desc = item.get("description") or {}
+            short_desc = (desc.get("short") or "").replace("\n", " ").strip()
+            archive = (item.get("assets") or {}).get("archive") or {}
+            entry = {
+                "name": slug,
+                "display_name": (item.get("name") or slug)[:63],
+                "category": (item.get("category") or "utilities")[:31],
+                "author": (item.get("author") or "")[:31],
+                "short_desc": short_desc[:127],
+                "archive_url": archive.get("url") or "",
+                "archive_size": int(archive.get("size") or 0),
+            }
+            apps.append(entry)
+            by_slug[slug] = entry
+
+        with self.lock:
+            self._apps = apps
+            self._by_slug = by_slug
+            self._fetched_at = time.time()
+            return self._apps
+
+    def query(self, q: str = "", category: str = "", refresh: bool = False) -> dict:
+        apps = self._ensure_catalog(force=refresh)
+        q_low = q.strip().lower()
+        cat_low = category.strip().lower()
+        cats = sorted({a["category"] for a in apps})
+        filtered = []
+        for a in apps:
+            if q_low and q_low not in a["display_name"].lower() and q_low not in a["name"].lower() and q_low not in a["short_desc"].lower():
+                continue
+            if cat_low and a["category"].lower() != cat_low:
+                continue
+            filtered.append({
+                k: a[k] for k in ("name", "display_name", "category", "author", "short_desc", "archive_size")
+            })
+        return {"apps": filtered, "categories": cats}
+
+    def prepare_app_files(self, slug: str) -> list[dict]:
+        if not SLUG_RE.match(slug):
+            raise FileNotFoundError("invalid slug")
+        self._ensure_catalog()
+        with self.lock:
+            entry = self._by_slug.get(slug)
+        if not entry or not entry.get("archive_url"):
+            raise FileNotFoundError("app not found")
+
+        app_dir = (self.cache_dir / slug).resolve()
+        if not app_dir.is_dir() or not any(app_dir.rglob("*")):
+            app_dir.mkdir(parents=True, exist_ok=True)
+            req = urllib.request.Request(entry["archive_url"], headers={"User-Agent": "wii-store/0.2"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                for member in zf.infolist():
+                    if member.is_dir():
+                        continue
+                    rel = Path(member.filename)
+                    if rel.is_absolute() or ".." in rel.parts:
+                        continue
+                    dest = (app_dir / rel).resolve()
+                    if not str(dest).startswith(str(app_dir) + os.sep):
+                        continue
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(member) as src_f, dest.open("wb") as dst_f:
+                        shutil.copyfileobj(src_f, dst_f)
+
+        files = []
+        for p in sorted(app_dir.rglob("*")):
+            if p.is_file():
+                files.append({
+                    "path": p.relative_to(app_dir).as_posix(),
+                    "size": p.stat().st_size,
+                })
+        return files
+
+    def resolve_file(self, slug: str, relpath: str) -> Path | None:
+        if not SLUG_RE.match(slug):
+            return None
+        app_dir = (self.cache_dir / slug).resolve()
+        rel = Path(urllib.parse.unquote(relpath))
+        if rel.is_absolute() or ".." in rel.parts:
+            return None
+        target = (app_dir / rel).resolve()
+        if not str(target).startswith(str(app_dir) + os.sep) or not target.is_file():
+            return None
+        return target
 
 
 # ------------------------------------------------------------------ HTTP --
 
 class Handler(BaseHTTPRequestHandler):
     lib: Library
-    server_version = "wii-store/0.1"
+    osc: OscProxy
+    server_version = "wii-store/0.2"
 
     def _json(self, code: int, obj) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -193,22 +428,54 @@ class Handler(BaseHTTPRequestHandler):
         return self.lib.games.get(game_id)
 
     def do_GET(self):
-        p = self.path.split("?", 1)[0].rstrip("/").split("/")[1:]
+        parsed = urllib.parse.urlsplit(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        p = [x for x in parsed.path.split("/") if x]
+
         if p == ["api", "v1", "games"]:
-            return self._json(200, {"games": [self.lib.public(g) for g in self.lib.games.values()]})
+            games = self.lib.query_games(
+                q=qs.get("q", [""])[0],
+                platform=qs.get("platform", [""])[0],
+                region=qs.get("region", [""])[0],
+                category=qs.get("category", [""])[0],
+            )
+            return self._json(200, {"games": games, "categories": self.lib.categories()})
+        if p == ["api", "v1", "categories"]:
+            return self._json(200, {"categories": self.lib.categories()})
         if len(p) == 4 and p[:3] == ["api", "v1", "games"]:
             g = self._game(p[3])
             return self._json(200, self.lib.public(g, detail=True)) if g else self._json(404, {"error": "not found"})
         if len(p) == 5 and p[:3] == ["api", "v1", "files"]:
             return self._send_part(p[3], p[4])
-        if len(p) == 4 and p[:3] == ["api", "v1", "covers"]:
-            # TODO: copertine. Idea: scaricarle una volta da GameTDB
-            #       (art.gametdb.com, per ID) in una cache e servirle da qui.
-            return self._json(404, {"error": "covers not implemented"})
+        if p == ["api", "v1", "homebrew"]:
+            try:
+                res = self.osc.query(
+                    q=qs.get("q", [""])[0],
+                    category=qs.get("category", [""])[0],
+                    refresh=qs.get("refresh", ["0"])[0] == "1",
+                )
+                return self._json(200, res)
+            except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
+                return self._json(502, {"error": f"osc error: {e}"})
+        if len(p) == 5 and p[:3] == ["api", "v1", "homebrew"] and p[4] == "files":
+            try:
+                files = self.osc.prepare_app_files(p[3])
+                return self._json(200, {"app": p[3], "files": files})
+            except FileNotFoundError:
+                return self._json(404, {"error": "not found"})
+            except (urllib.error.URLError, OSError, zipfile.BadZipFile) as e:
+                return self._json(502, {"error": f"osc download error: {e}"})
+        if len(p) >= 6 and p[:3] == ["api", "v1", "homebrew"] and p[4] == "file":
+            relpath = "/".join(p[5:])
+            target = self.osc.resolve_file(p[3], relpath)
+            if not target:
+                return self._json(404, {"error": "not found"})
+            return self._send_file(target)
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        p = self.path.split("?", 1)[0].rstrip("/").split("/")[1:]
+        parsed = urllib.parse.urlsplit(self.path)
+        p = [x for x in parsed.path.split("/") if x]
         if len(p) == 5 and p[:3] == ["api", "v1", "games"] and p[4] == "prepare":
             g = self._game(p[3])
             if not g:
@@ -228,6 +495,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.lib.cache / game_id / name
         if not path.is_file():
             return self._json(404, {"error": "not found"})
+        self._send_file(path)
+
+    def _send_file(self, path: Path) -> None:
         size = path.stat().st_size
         start, end = 0, size - 1
         rng = self.headers.get("Range")
@@ -266,20 +536,23 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--library", required=True, type=Path, help="cartella con i tuoi backup (.iso/.wbfs)")
-    ap.add_argument("--cache", type=Path, default=Path("wii_store_cache"), help="dove tenere i .wbfs preparati")
-    ap.add_argument("--wit", default="wit", help="percorso di wit (Wiimms ISO Tools)")
+    ap.add_argument("--library", required=True, type=Path, help="folder with your backups (.iso/.wbfs/.rvz)")
+    ap.add_argument("--cache", type=Path, default=Path("wii_store_cache"), help="cache for prepared .wbfs and OSC apps")
+    ap.add_argument("--wit", default="wit", help="path to wit (Wiimms ISO Tools)")
+    ap.add_argument("--dolphin-tool", default="dolphin-tool", help="path to dolphin-tool (for .rvz)")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8090)
     a = ap.parse_args()
 
     a.cache.mkdir(parents=True, exist_ok=True)
-    lib = Library(a.library, a.cache, a.wit)
+    lib = Library(a.library, a.cache, a.wit, a.dolphin_tool)
     lib.scan()
-    print(f"libreria: {len(lib.games)} giochi in {a.library}")
+    osc = OscProxy(a.cache / "_homebrew")
+    print(f"library: {len(lib.games)} games in {a.library}")
     if not shutil.which(a.wit):
-        print(f"attenzione: '{a.wit}' non trovato, la preparazione dei giochi fallirà")
+        print(f"warning: '{a.wit}' not found, game preparation will fail")
     Handler.lib = lib
+    Handler.osc = osc
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
 
 

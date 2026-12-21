@@ -1,43 +1,204 @@
+#include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <network.h>
 #include "http.h"
 
-/*
- * TODO (implementazione):
- *  1. parse_url(): "http://host:port/path" -> host, port (default 80), path.
- *     L'host è un IP in LAN: inet_aton() basta, niente DNS (net_gethostbyname
- *     esiste ma serve solo se usi nomi).
- *  2. connect: net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP) + net_connect().
- *  3. invia "GET <path> HTTP/1.1\r\nHost: ...\r\nConnection: close\r\n"
- *     (+ "Range: bytes=N-\r\n" per i download ripresi) + "\r\n".
- *  4. leggi gli header fino a "\r\n\r\n", estrai status e Content-Length.
- *  5. corpo: per le API leggi tutto in memoria (JSON piccolo);
- *     per http_download scrivi a blocchi (64 KiB) con fwrite e chiama cb.
- *  6. net_recv può restituire meno byte: cicla; <0 = errore, 0 = fine.
- *  Note: net_* lavorano in modo bloccante; per non congelare la UI tieni i
- *  blocchi piccoli e aggiorna lo schermo dentro cb (o usa un LWP thread).
- */
+#define DL_CHUNK (32 * 1024)
+#define HDR_BUF  (8 * 1024)
 
 int http_init(void)
 {
     for (int i = 0; i < 5; i++)
-        if (net_init() >= 0) return 0;   /* net_init può fallire al primo colpo */
+        if (net_init() >= 0) return 0;
     return -1;
+}
+
+static int parse_url(const char *url, char *host, size_t host_sz,
+                     uint16_t *port, char *path, size_t path_sz)
+{
+    if (strncmp(url, "http://", 7) != 0) return -1;
+    const char *p = url + 7;
+    const char *slash = strchr(p, '/');
+    const char *host_end = slash ? slash : p + strlen(p);
+    const char *colon = memchr(p, ':', (size_t)(host_end - p));
+
+    size_t hlen = colon ? (size_t)(colon - p) : (size_t)(host_end - p);
+    if (hlen == 0 || hlen >= host_sz) return -1;
+    memcpy(host, p, hlen);
+    host[hlen] = '\0';
+
+    *port = colon ? (uint16_t)atoi(colon + 1) : 80;
+    if (*port == 0) *port = 80;
+
+    if (slash)
+        snprintf(path, path_sz, "%s", slash);
+    else
+        snprintf(path, path_sz, "/");
+    return 0;
+}
+
+static int connect_host(const char *host, uint16_t port)
+{
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+
+    if (!inet_aton(host, &sa.sin_addr)) {
+        struct hostent *he = net_gethostbyname(host);
+        if (!he || !he->h_addr_list || !he->h_addr_list[0]) return -1;
+        memcpy(&sa.sin_addr, he->h_addr_list[0], sizeof(sa.sin_addr));
+    }
+
+    int sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (sock < 0) return -1;
+    if (net_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+        net_close(sock);
+        return -1;
+    }
+    return sock;
+}
+
+static int send_all(int sock, const char *buf, size_t len)
+{
+    size_t sent = 0;
+    while (sent < len) {
+        s32 n = net_send(sock, buf + sent, (s32)(len - sent), 0);
+        if (n <= 0) return -1;
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
+static int read_headers(int sock, char *hdr, size_t hdr_sz,
+                        char **body_start, size_t *body_init_len,
+                        int *status, int64_t *content_length)
+{
+    size_t used = 0;
+    char *sep = NULL;
+    while (used < hdr_sz - 1) {
+        s32 n = net_recv(sock, hdr + used, (s32)(hdr_sz - 1 - used), 0);
+        if (n < 0) return -1;
+        if (n == 0) break;
+        used += (size_t)n;
+        hdr[used] = '\0';
+        sep = strstr(hdr, "\r\n\r\n");
+        if (sep) break;
+    }
+    if (!sep) return -1;
+
+    *sep = '\0';
+    *body_start = sep + 4;
+    *body_init_len = used - (size_t)(*body_start - hdr);
+
+    /* Status line: HTTP/1.x NNN ... */
+    const char *sp = strchr(hdr, ' ');
+    *status = sp ? atoi(sp + 1) : 0;
+
+    *content_length = -1;
+    const char *line = hdr;
+    while (line && *line) {
+        const char *next = strstr(line, "\r\n");
+        if (strncasecmp(line, "Content-Length:", 15) == 0) {
+            const char *v = line + 15;
+            while (*v == ' ' || *v == '\t') v++;
+            *content_length = strtoll(v, NULL, 10);
+            break;
+        }
+        line = next ? next + 2 : NULL;
+    }
+    return 0;
+}
+
+static int http_request(const char *method, const char *url, const char *req_body,
+                        http_response_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    char host[128], path[512];
+    uint16_t port = 80;
+    if (parse_url(url, host, sizeof(host), &port, path, sizeof(path)) != 0)
+        return -1;
+
+    int sock = connect_host(host, port);
+    if (sock < 0) return -1;
+
+    size_t rlen = req_body ? strlen(req_body) : 0;
+    char req[1024];
+    int hlen;
+    if (req_body && strcmp(method, "POST") == 0) {
+        hlen = snprintf(req, sizeof(req),
+                        "%s %s HTTP/1.1\r\nHost: %s:%u\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: %zu\r\nConnection: close\r\n\r\n",
+                        method, path, host, port, rlen);
+    } else {
+        hlen = snprintf(req, sizeof(req),
+                        "%s %s HTTP/1.1\r\nHost: %s:%u\r\n"
+                        "Connection: close\r\n\r\n",
+                        method, path, host, port);
+    }
+    if (hlen <= 0 || hlen >= (int)sizeof(req) ||
+        send_all(sock, req, (size_t)hlen) != 0 ||
+        (rlen > 0 && send_all(sock, req_body, rlen) != 0)) {
+        net_close(sock);
+        return -1;
+    }
+
+    char *hdr = malloc(HDR_BUF);
+    if (!hdr) { net_close(sock); return -1; }
+
+    char *init_body = NULL;
+    size_t init_len = 0;
+    int64_t content_len = -1;
+    if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len,
+                     &out->status, &content_len) != 0) {
+        free(hdr);
+        net_close(sock);
+        return -1;
+    }
+
+    size_t cap = (content_len > 0) ? (size_t)content_len + 1 : (init_len + 4096);
+    char *body = malloc(cap);
+    if (!body) {
+        free(hdr);
+        net_close(sock);
+        return -1;
+    }
+    if (init_len > 0) memcpy(body, init_body, init_len);
+    size_t total = init_len;
+    free(hdr);
+
+    while (content_len < 0 || (int64_t)total < content_len) {
+        if (total + 4096 + 1 > cap) {
+            cap = cap * 2 + 4096;
+            char *nb = realloc(body, cap);
+            if (!nb) { free(body); net_close(sock); return -1; }
+            body = nb;
+        }
+        s32 n = net_recv(sock, body + total, 4096, 0);
+        if (n < 0) { free(body); net_close(sock); return -1; }
+        if (n == 0) break;
+        total += (size_t)n;
+    }
+
+    net_close(sock);
+    body[total] = '\0';
+    out->body = body;
+    out->body_len = total;
+    return 0;
 }
 
 int http_get(const char *url, http_response_t *out)
 {
-    (void)url;
-    memset(out, 0, sizeof(*out));
-    return -1; /* TODO */
+    return http_request("GET", url, NULL, out);
 }
 
 int http_post(const char *url, const char *body, http_response_t *out)
 {
-    (void)url; (void)body;
-    memset(out, 0, sizeof(*out));
-    return -1; /* TODO: come http_get, con Content-Length e corpo */
+    return http_request("POST", url, body ? body : "", out);
 }
 
 void http_response_free(http_response_t *r)
@@ -50,6 +211,79 @@ void http_response_free(http_response_t *r)
 int http_download(const char *url, const char *dest_path, uint64_t offset,
                   uint64_t total, http_progress_cb cb, void *user)
 {
-    (void)url; (void)dest_path; (void)offset; (void)total; (void)cb; (void)user;
-    return -1; /* TODO */
+    char host[128], path[512];
+    uint16_t port = 80;
+    if (parse_url(url, host, sizeof(host), &port, path, sizeof(path)) != 0)
+        return -1;
+
+    int sock = connect_host(host, port);
+    if (sock < 0) return -1;
+
+    char req[1024];
+    int hlen;
+    if (offset > 0) {
+        hlen = snprintf(req, sizeof(req),
+                        "GET %s HTTP/1.1\r\nHost: %s:%u\r\n"
+                        "Range: bytes=%llu-\r\nConnection: close\r\n\r\n",
+                        path, host, port, (unsigned long long)offset);
+    } else {
+        hlen = snprintf(req, sizeof(req),
+                        "GET %s HTTP/1.1\r\nHost: %s:%u\r\n"
+                        "Connection: close\r\n\r\n",
+                        path, host, port);
+    }
+    if (hlen <= 0 || hlen >= (int)sizeof(req) || send_all(sock, req, (size_t)hlen) != 0) {
+        net_close(sock);
+        return -1;
+    }
+
+    char *hdr = malloc(HDR_BUF);
+    char *buf = malloc(DL_CHUNK);
+    if (!hdr || !buf) {
+        free(hdr); free(buf);
+        net_close(sock);
+        return -1;
+    }
+
+    char *init_body = NULL;
+    size_t init_len = 0;
+    int status = 0;
+    int64_t content_len = -1;
+    if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len, &status, &content_len) != 0 ||
+        (status != 200 && status != 206)) {
+        free(hdr); free(buf);
+        net_close(sock);
+        return -1;
+    }
+
+    /* If server ignored Range and returned 200, restart from 0 */
+    uint64_t done = (status == 206) ? offset : 0;
+    FILE *fp = fopen(dest_path, done > 0 ? "ab" : "wb");
+    if (!fp) {
+        free(hdr); free(buf);
+        net_close(sock);
+        return -1;
+    }
+
+    int rc = 0;
+    if (init_len > 0) {
+        if (fwrite(init_body, 1, init_len, fp) != init_len) rc = -1;
+        done += init_len;
+        if (rc == 0 && cb && cb(done, total, user) != 0) rc = -2;
+    }
+    free(hdr);
+
+    while (rc == 0 && (content_len < 0 || done < (uint64_t)((status == 206 ? offset : 0) + (uint64_t)content_len))) {
+        s32 n = net_recv(sock, buf, DL_CHUNK, 0);
+        if (n < 0) { rc = -1; break; }
+        if (n == 0) break;
+        if (fwrite(buf, 1, (size_t)n, fp) != (size_t)n) { rc = -1; break; }
+        done += (uint64_t)n;
+        if (cb && cb(done, total, user) != 0) { rc = -2; break; }
+    }
+
+    fclose(fp);
+    free(buf);
+    net_close(sock);
+    return rc;
 }

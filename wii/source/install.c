@@ -53,9 +53,11 @@ ws_install_result_t install_game(const char *server, ws_game_t *g,
 
         uint64_t have = file_size(tmp_path);
         if (have > p->size) { unlink(tmp_path); have = 0; }
-        if (have < p->size &&
-            http_download(url, tmp_path, have, p->size, cb, user) != 0)
-            return INST_DOWNLOAD_FAILED;   /* TODO: distinguere INST_CANCELLED */
+        if (have < p->size) {
+            int dl = http_download(url, tmp_path, have, p->size, cb, user);
+            if (dl == -2) return INST_CANCELLED;
+            if (dl != 0) return INST_DOWNLOAD_FAILED;
+        }
 
         if (file_size(tmp_path) != p->size) return INST_DOWNLOAD_FAILED;
         unlink(final_path);

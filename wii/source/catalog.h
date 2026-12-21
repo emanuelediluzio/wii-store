@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define WS_MAX_PARTS 4
+#define WS_MAX_CATS  24
 
 typedef enum { ST_NOT_PREPARED, ST_PREPARING, ST_READY, ST_ERROR } ws_state_t;
 
@@ -13,13 +14,14 @@ typedef struct {
 } ws_part_t;
 
 typedef struct {
-    char       id[7];       /* ID a 6 caratteri, es. "RMCP01" */
+    char       id[7];       /* 6-char ID, e.g. "RMCP01" */
     char       title[65];
     char       platform[9]; /* "wii" / "gamecube" */
     char       region[4];
+    char       category[32];
     uint64_t   size;
     ws_state_t state;
-    /* Riempiti da catalog_fetch_detail(): */
+    /* Filled by catalog_fetch_detail(): */
     int        part_count;
     ws_part_t  parts[WS_MAX_PARTS];
 } ws_game_t;
@@ -27,16 +29,19 @@ typedef struct {
 typedef struct {
     ws_game_t *games;
     int        count;
+    char       categories[WS_MAX_CATS][32];
+    int        cat_count;
 } ws_catalog_t;
 
 /* GET /api/v1/games */
 int  catalog_fetch(const char *server, ws_catalog_t *out);
-/* GET /api/v1/games/<ID> — aggiorna stato e parti */
+/* GET /api/v1/games?q=...&category=... */
+int  catalog_fetch_filtered(const char *server, const char *query,
+                            const char *category, ws_catalog_t *out);
+/* GET /api/v1/games/<ID> — updates state and parts */
 int  catalog_fetch_detail(const char *server, ws_game_t *g);
 /* POST /api/v1/games/<ID>/prepare */
 int  catalog_prepare(const char *server, ws_game_t *g);
 void catalog_free(ws_catalog_t *c);
-
-/* TODO: ricerca per titolo, filtro per regione/piattaforma, ordinamento. */
 
 #endif

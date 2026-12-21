@@ -1,29 +1,137 @@
 /*
- * wii-store — installa i giochi della tua libreria di casa sulla periferica
- * della Wii, nel formato di USB Loader GX. Vedi store/README.md.
+ * wii-store — install games from your home library and homebrew from Open Shop
+ * Channel directly to SD/USB on the Wii.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 #include "config.h"
 #include "http.h"
 #include "storage.h"
 #include "catalog.h"
+#include "homebrew.h"
 #include "install.h"
 #include "ui.h"
 
 static const char *result_text(ws_install_result_t r)
 {
     switch (r) {
-    case INST_OK:              return "Installato. Lo trovi in USB Loader GX.";
-    case INST_NO_SPACE:        return "Spazio insufficiente sulla periferica.";
-    case INST_SERVER_ERROR:    return "Il server non risponde.";
-    case INST_PREPARE_FAILED:  return "Il server non è riuscito a preparare il gioco.";
-    case INST_DOWNLOAD_FAILED: return "Download interrotto: riprova, riprende da dove era.";
-    case INST_CANCELLED:       return "Annullato. Riprova per riprendere.";
+    case INST_OK:              return "Installed! Ready in USB Loader GX.";
+    case INST_NO_SPACE:        return "Not enough free space on target drive.";
+    case INST_SERVER_ERROR:    return "Server is not responding.";
+    case INST_PREPARE_FAILED:  return "Server failed to prepare the game.";
+    case INST_DOWNLOAD_FAILED: return "Download interrupted: retry to resume.";
+    case INST_CANCELLED:       return "Cancelled. Retry anytime to resume.";
     }
     return "?";
+}
+
+static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    char query[64] = "";
+    char cat_filter[32] = "";
+    int cat_idx = -1; /* -1 = ALL */
+    int sel = 0;
+
+    ws_catalog_t cat;
+    ui_message("Loading games from %s ...", cfg->server);
+    if (catalog_fetch_filtered(cfg->server, query, cat_filter, &cat) != 0) {
+        ui_message("Failed to load games from server.");
+        ui_wait_button();
+        return;
+    }
+
+    for (;;) {
+        int g = ui_game_list(&cat, sel, dev, query, cat_filter);
+        if (g == -1 || g == -2) break;
+        if (g == -3) {
+            if (ui_input_text("Search games", query, sizeof(query))) {
+                catalog_free(&cat);
+                catalog_fetch_filtered(cfg->server, query, cat_filter, &cat);
+                sel = 0;
+            }
+            continue;
+        }
+        if (g == -4 || g == -5) {
+            if (cat.cat_count > 0) {
+                if (g == -5) cat_idx = (cat_idx + 2 > cat.cat_count) ? -1 : cat_idx + 1;
+                else         cat_idx = (cat_idx < 0) ? cat.cat_count - 1 : cat_idx - 1;
+                if (cat_idx >= 0) snprintf(cat_filter, sizeof(cat_filter), "%s", cat.categories[cat_idx]);
+                else cat_filter[0] = '\0';
+                catalog_free(&cat);
+                catalog_fetch_filtered(cfg->server, query, cat_filter, &cat);
+                sel = 0;
+            }
+            continue;
+        }
+
+        sel = g;
+        ws_game_t *game = &cat.games[g];
+        bool installed = storage_game_installed(dev, game->id);
+        if (!ui_game_detail(game, dev, installed)) continue;
+
+        ws_install_result_t r = install_game(cfg->server, game, dev, ui_progress, NULL);
+        ui_message("\n\n%s\n\nPress any button.", result_text(r));
+        ui_wait_button();
+    }
+    catalog_free(&cat);
+}
+
+static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    char query[64] = "";
+    char cat_filter[32] = "";
+    int cat_idx = -1;
+    int sel = 0;
+
+    ws_hb_catalog_t hb;
+    ui_message("Loading Open Shop Channel via %s ...", cfg->server);
+    if (homebrew_fetch(cfg->server, query, cat_filter, &hb) != 0) {
+        ui_message("Failed to load Open Shop Channel catalog.");
+        ui_wait_button();
+        return;
+    }
+
+    for (;;) {
+        int a = ui_hb_list(&hb, sel, dev, query, cat_filter);
+        if (a == -1 || a == -2) break;
+        if (a == -3) {
+            if (ui_input_text("Search homebrew", query, sizeof(query))) {
+                homebrew_free(&hb);
+                homebrew_fetch(cfg->server, query, cat_filter, &hb);
+                sel = 0;
+            }
+            continue;
+        }
+        if (a == -4 || a == -5) {
+            if (hb.cat_count > 0) {
+                if (a == -5) cat_idx = (cat_idx + 2 > hb.cat_count) ? -1 : cat_idx + 1;
+                else         cat_idx = (cat_idx < 0) ? hb.cat_count - 1 : cat_idx - 1;
+                if (cat_idx >= 0) snprintf(cat_filter, sizeof(cat_filter), "%s", hb.categories[cat_idx]);
+                else cat_filter[0] = '\0';
+                homebrew_free(&hb);
+                homebrew_fetch(cfg->server, query, cat_filter, &hb);
+                sel = 0;
+            }
+            continue;
+        }
+
+        sel = a;
+        const ws_homebrew_t *app = &hb.apps[a];
+        if (!ui_hb_detail(app, dev)) continue;
+
+        int rc = homebrew_install(cfg->server, app, dev->root, ui_progress, NULL);
+        if (rc == 0)
+            ui_message("\n\nInstalled to %sapps/%s/!\n\nPress any button.", dev->root, app->name);
+        else if (rc == -2)
+            ui_message("\n\nCancelled.\n\nPress any button.");
+        else
+            ui_message("\n\nHomebrew install failed.\n\nPress any button.");
+        ui_wait_button();
+    }
+    homebrew_free(&hb);
 }
 
 int main(void)
@@ -32,29 +140,21 @@ int main(void)
 
     ws_storage_t devs[DEV_COUNT];
     if (storage_init(devs) == 0) {
-        ui_message("Nessuna SD o periferica USB FAT32 trovata.");
+        ui_message("No FAT32 SD card or USB drive found.");
         ui_wait_button();
         return 0;
     }
 
     ws_config_t cfg;
     if (config_load(&cfg, WS_CONFIG_PATH) != 0 || cfg.server[0] == '\0') {
-        ui_message("Manca %s (vedi config.example.ini).", WS_CONFIG_PATH);
+        ui_message("Missing %s (see config.example.ini).", WS_CONFIG_PATH);
         ui_wait_button();
         goto out;
     }
 
-    ui_message("Connessione alla rete...");
+    ui_message("Connecting to network...");
     if (http_init() != 0) {
-        ui_message("Rete non disponibile.");
-        ui_wait_button();
-        goto out;
-    }
-
-    ws_catalog_t cat;
-    ui_message("Carico la libreria da %s ...", cfg.server);
-    if (catalog_fetch(cfg.server, &cat) != 0) {
-        ui_message("Impossibile leggere il catalogo dal server.");
+        ui_message("Network unavailable.");
         ui_wait_button();
         goto out;
     }
@@ -64,27 +164,16 @@ int main(void)
         if (d < 0) break;
         ws_storage_t *dev = &devs[d];
 
-        int sel = 0;
         for (;;) {
-            int g = ui_game_list(&cat, sel, dev);
-            if (g == -2) break;          /* cambia periferica */
-            if (g < 0) goto done;        /* HOME */
-            sel = g;
-
-            ws_game_t *game = &cat.games[g];
-            bool installed = storage_game_installed(dev, game->id);
-            if (!ui_game_detail(game, dev, installed)) continue;
-
-            ws_install_result_t r = install_game(cfg.server, game, dev, ui_progress, NULL);
-            ui_message("\n\n%s\n\nPremi un tasto.", result_text(r));
-            ui_wait_button();
+            int mode = ui_select_mode(dev);
+            if (mode == -2) break;
+            if (mode < 0) goto out;
+            if (mode == 0) run_games(&cfg, dev);
+            else           run_homebrew(&cfg, dev);
         }
     }
 
-done:
-    catalog_free(&cat);
 out:
     storage_shutdown();
-    /* TODO: tornare all'Homebrew Channel o, se HOME tenuto premuto, al menu Wii. */
     return 0;
 }

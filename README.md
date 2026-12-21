@@ -1,9 +1,9 @@
 # wii-store — skeleton
 
-> 🧱 **Skeleton, not yet functional.** The library server works (tested locally
-> with a dummy disc); the Wii app has structure, screens, and installation
-> logic, but networking and JSON parsing are still `TODO` in the code.
-> Not compiled yet: requires devkitPro.
+> 🧱 **Work in progress.** The library server + Open Shop Channel proxy work and
+> are tested; the Wii app implements HTTP networking (`http.c`), JSON parsing
+> (`ws_json.c`), search, categories, and Open Shop Channel downloads, and awaits
+> compilation & hardware testing with `devkitPro` (`devkitPPC`).
 
 A store that runs **on the Wii**: browse your library of **personal backups**
 (discs you own, dumped with CleanRip) hosted on a home Linux server, pick the
@@ -44,10 +44,11 @@ wii-store/
         ├── storage.c/.h       mounts SD/USB, free space, USBLGX dirs  ✅
         ├── install.c/.h       prepares, checks space, downloads,      ✅ logic
         │                      resumes, renames on completion
-        ├── catalog.c/.h       server API                              ⏳ JSON
-        ├── http.c/.h          HTTP client over libogc sockets         ⏳
-        ├── ui.c/.h            text console UI                         ✅ base
-        └── homebrew.c/.h      Open Shop Channel section               ⏳
+        ├── catalog.c/.h       server API (search + categories)        ✅
+        ├── http.c/.h          HTTP/1.1 client over libogc sockets     ✅
+        ├── ws_json.c/.h       lightweight JSON parser                 ✅
+        ├── ui.c/.h            text console UI + search keyboard       ✅
+        └── homebrew.c/.h      Open Shop Channel section               ✅
 ```
 
 ## Starting the Server (on Linux)
@@ -61,11 +62,15 @@ python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
 
 | Method | Path | Response |
 |---|---|---|
-| GET  | `/api/v1/games` | `{"games":[{"id","title","platform","region","size","state"}]}` |
-| GET  | `/api/v1/games/<ID>` | same as above + `"parts":[{"name","size"}]`, `"install_dir"`, `"error"` |
-| POST | `/api/v1/games/<ID>/prepare` | `202 {"id","state"}` — runs `wit` in background |
+| GET  | `/api/v1/games[?q=&platform=&region=&category=]` | `{"games":[...],"categories":[...]}` |
+| GET  | `/api/v1/categories` | `{"categories":[...]}` |
+| GET  | `/api/v1/games/<ID>` | game details + `"parts":[{"name","size"}]`, `"install_dir"`, `"error"` |
+| POST | `/api/v1/games/<ID>/prepare` | `202 {"id","state"}` — runs `wit` (and `dolphin-tool` for `.rvz`) in background |
 | GET  | `/api/v1/files/<ID>/<ID>.wbfs` (`.wbf1`…) | file download; `Range: bytes=N-` → `206` |
 | POST | `/api/v1/rescan` | rescans the library folder |
+| GET  | `/api/v1/homebrew[?q=&category=&refresh=1]` | Open Shop Channel catalog proxy |
+| GET  | `/api/v1/homebrew/<slug>/files` | downloads & extracts OSC zip on server, lists files |
+| GET  | `/api/v1/homebrew/<slug>/file/<relpath>` | serves extracted homebrew file (`Range` supported) |
 | GET  | `/api/v1/covers/<ID>.png` | ⏳ not implemented |
 
 `state`: `not_prepared` → `preparing` → `ready` (or `error`).
