@@ -7,13 +7,13 @@ Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Lin
 
 ## Download Wii Store
 
-Get the [Wii Homebrew package](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Homebrew.zip) and the desktop app for your computer.
+Get the [Wii Homebrew package](https://github.com/emanuelediluzio/wii-store/releases/download/v0.2.0/Wii-Store-Homebrew.zip) and the desktop app for your computer. The graphical Wii client works with the existing v0.1.0 desktop apps. Keep your current `config.ini` when upgrading.
 
 | [macOS · Apple silicon](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-macOS-arm64.dmg) | [Windows · x64](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Windows-x86_64.exe) | [Linux · x64](https://github.com/emanuelediluzio/wii-store/releases/download/v0.1.0/Wii-Store-Linux-x86_64.tar.gz) |
 | --- | --- | --- |
 | Open the DMG and copy Wii Store to Applications. | Run the EXE. | Extract the archive and run `./wii-store-pc`. |
 
-[Release notes and checksums](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.1.0) · These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
+[Wii release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.2.0) · [Desktop release notes and checksums](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.1.0) · These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
 ## From your computer to your Wii
 
@@ -28,20 +28,19 @@ Get the [Wii Homebrew package](https://github.com/emanuelediluzio/wii-store/rele
 
 </details>
 
-| Open a platform folder | Browse its subfolders |
+### On the Wii
+
+![Wii Store in Dolphin with ten box covers and the Wii Remote pointer](assets/screenshots/wii-games.jpg)
+
+| Choose SD or USB | Open your library |
 | --- | --- |
-| ![Games folder with Wii highlighted below GameCube](assets/screenshots/platforms.jpg) | ![Adventure and Racing inside the Wii folder](assets/screenshots/wii-folders.jpg) |
-| **Preview a Wii game** | **Preview a GameCube game** |
-| ![The Adventure folder showing Super Mario Galaxy with 3D cover art](assets/screenshots/wii-games.jpg) | ![Mario Kart Double Dash selected in the GameCube list](assets/screenshots/gamecube.jpg) |
+| ![Storage selection with Wii Remote pointer](assets/screenshots/storage.jpg) | ![Game library and installed items](assets/screenshots/home.jpg) |
+| **Open a shared folder** | **Browse GameCube covers** |
+| ![GameCube and Wii folders](assets/screenshots/platforms.jpg) | ![GameCube games with green marks for installed entries](assets/screenshots/gamecube.jpg) |
+| **Change pages** | **Check details before installing** |
+| ![Second page of the Wii library](assets/screenshots/page-two.jpg) | ![Selected game and install button](assets/screenshots/game-details.jpg) |
 
-<details>
-<summary>Game details before installation</summary>
-
-![The Wind Waker details with the install and back controls](assets/screenshots/game-details.jpg)
-
-</details>
-
-These captures show the installed macOS app and the release `boot.dol` running in Dolphin 2609b. The test library used synthetic disc headers, so the detail screen shows 0.00 GiB. The desktop and emulator ran on the same Mac. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
+The console screenshots were captured in Dolphin 2609b with emulated Wii Remote input. The test library contains synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
 
 ## Get started
 
@@ -49,7 +48,7 @@ These captures show the installed macOS app and the release `boot.dol` running i
 2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
 3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare the SD card.** Copy the Wii package's `apps` folder to the card root. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/`. Keep a copy of any existing configuration before replacing it.
-5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Games Library**. Use **A** to open a shared folder and **B** to go up one level. Press **1** to search or **Left/Right** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and **A** again to install. **B** cancels a download. Select the same game again to resume it.
+5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Game library**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
 
 The computer and Wii must be able to reach each other on the same trusted network. Allow inbound TCP port 8090 on your private network. The configuration contains a private access key. Anyone with the full address can read shared games and saves and upload save versions. Traffic uses plain HTTP. Keep the port off the public internet and regenerate the configuration if your computer's LAN address changes.
 
@@ -57,7 +56,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 Pause on a game to see its 3D box art beside the list or open the game details. The desktop app requests that game ID from [GameTDB](https://www.gametdb.com/) over HTTPS and caches the PNG. The Wii can still browse and install local games when artwork is unavailable.
 
-Installation also saves the 3D PNG to `apps/usbloader_gx/images/ID6.png` on the selected drive. To replace an old cover, open **Manage Installed**, select the game and press **1**. Keep the game shared on your computer. A failed lookup leaves the existing cover in place.
+Installation also saves the 3D PNG to `apps/usbloader_gx/images/ID6.png` on the selected drive. To replace an old cover, open **Manage installed**, select the game and choose **Update cover**. Keep the game shared on your computer. A failed lookup leaves the existing cover in place.
 
 ## Which files can I share?
 
@@ -79,9 +78,9 @@ Keep the original game shared on the computer. The Wii uses its game ID to find 
 - **Wii games** — In Wii Data Management, copy a supported save from the console to SD first. Wii Store transfers [the exported file](https://wiibrew.org/wiki/SD:/private/wii/title) at `sd:/private/wii/title/ID4/data.bin`. It never writes directly to internal NAND. Copy-protected saves that cannot be exported are unsupported.
 - **GameCube games** — Enable per-game memory card emulation in Nintendont. Wii Store uses `saves/ID4.raw` on the selected game drive. Physical cards and shared `ninmem.raw` cards are unsupported.
 
-1. Open **Manage Installed**, select the game and press **Left**. Wait for confirmation on the Wii and check the backup folder shown on the computer. Each upload creates a separate version, up to 64 MiB per file.
-2. To free space, select the game again, press **Minus** and confirm with **A**. This removes the entire selected installation folder. The standard save locations and desktop copies remain intact.
-3. Reinstall the game from **Games Library**. If the local save is still current, continue playing. To recover the latest computer backup, open **Manage Installed**, select the game, press **Right** and confirm with **A**.
+1. Open **Manage installed**, select the game and choose **Back up save**. Wait for confirmation on the Wii and check the backup folder shown on the computer. Each upload creates a separate version, up to 64 MiB per file.
+2. To free space, select the game again, choose **Delete from drive** and confirm **Delete entire folder**. This removes the entire selected installation folder. The standard save locations and desktop copies remain intact.
+3. Reinstall the game from **Game library**. If the local save is still current, continue playing. To recover the latest computer backup, open **Manage installed**, select the game, choose **Restore save** and confirm with **A**.
 4. For Wii saves, finish by importing the SD copy through Wii Data Management. For GameCube saves, Nintendont reads the restored virtual card directly.
 
 Restore downloads to a temporary file first. An existing local file is retained with a `.previous` suffix. Move that copy somewhere safe before another restore. The app checks transfer lengths but cannot validate the contents of a save. Keep an independent backup of important progress.
@@ -110,5 +109,7 @@ python3 desktop/wii_store_pc.py --server http://192.168.1.10:8090
 ```
 
 Replace the example address with the server's IP. Use `server = http://192.168.1.10:8090` in the Wii configuration for this profile. Run only one server on that address and port. The earlier Rust uploader is available in `desktop-rs` with `cargo run --bin remote`.
+
+The Wii UI uses a prebuilt [Nunito font atlas](wii/assets/Nunito-OFL.txt). To regenerate it, run `python3 tools/font.py /path/to/Nunito.ttf` from `wii/` with freetype-py and the variable font installed.
 
 Use your own backups. This repository includes no games or saves. [MIT license](LICENSE).
