@@ -3660,7 +3660,7 @@ dependencies = [
 
 [[package]]
 name = "wii-store-pc"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "dirs",
  "eframe",
