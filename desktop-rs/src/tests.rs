@@ -44,6 +44,7 @@ fn library_range_and_versioned_saves() {
         .save(tmp.path().join("ABCE01.png"))
         .unwrap();
     let session = Arc::new(Session {
+        online: Default::default(),
         covers: covers::Covers::new(tmp.path().into()),
         games: Mutex::new(library::scan(&[tmp.path().into()])),
         key: "test".into(),
@@ -74,6 +75,8 @@ fn library_range_and_versioned_saves() {
         assert!(!head.to_lowercase().contains("chunked"));
         response[end + 4..].to_vec()
     };
+    request("GET", "test/api/v1/online?page=1", "", &[], 403);
+    request("POST", "wrong/api/v1/online/token", "", &[], 404);
     request("GET", "wrong/api/v1/games", "", &[], 404);
     let list = request(
         "GET",

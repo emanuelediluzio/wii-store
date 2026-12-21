@@ -11,6 +11,7 @@ use std::{
 use tiny_http::{Header, Request, Response, Server};
 
 pub struct Session {
+    pub online: crate::catalog::Online,
     pub covers: crate::covers::Covers,
     pub games: Mutex<Library>,
     pub key: String,
@@ -47,6 +48,29 @@ impl Session {
             return req.respond(Response::empty(404));
         }
         let method = req.method().as_str().to_owned();
+        if route.first() == Some(&"online") {
+            if !self.online.enabled {
+                return req.respond(Response::empty(403));
+            }
+            return match (method.as_str(), route) {
+                ("GET", ["online"]) => match self.online.page(query) {
+                    Ok(data) => reply(req, data),
+                    Err(msg) => reply(req, json!({"error":msg,"apps":[]})),
+                },
+                ("POST", ["online", key]) if crate::catalog::Online::start(self.clone(), key) => {
+                    req.respond(Response::empty(202))
+                }
+                ("GET", ["online", key]) => match self.online.status(key) {
+                    Some(data) => reply(req, data),
+                    None => req.respond(Response::empty(404)),
+                },
+                ("POST", ["online", key, "cancel"]) => {
+                    self.online.cancel(key);
+                    req.respond(Response::empty(204))
+                }
+                _ => req.respond(Response::empty(409)),
+            };
+        }
         if method == "GET" && route == ["games"] {
             let params: std::collections::HashMap<_, _> = form_urlencoded::parse(query.as_bytes())
                 .into_owned()

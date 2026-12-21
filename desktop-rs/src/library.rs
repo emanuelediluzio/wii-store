@@ -96,7 +96,7 @@ pub fn scan(roots: &[PathBuf]) -> Library {
     library
 }
 
-fn inspect(path: &Path) -> Option<Game> {
+pub(crate) fn inspect(path: &Path) -> Option<Game> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     if !matches!(ext.as_str(), "wbfs" | "iso" | "rvz")
         || path.to_string_lossy().to_lowercase().ends_with(".nkit.iso")
@@ -231,6 +231,31 @@ impl Game {
 }
 
 fn run(tool: &str, args: &[&str], input: &Path, flag: Option<&str>, out: &Path) -> io::Result<()> {
+    let mut cmd = tool_command(tool);
+    let status = cmd
+        .args(args)
+        .arg(input)
+        .args(flag)
+        .arg(out)
+        .status()
+        .map_err(|e| io::Error::other(format!("{tool}: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("{tool} failed ({status})")))
+    }
+}
+pub(crate) fn tool_command(tool: &str) -> Command {
+    if let Some(home) = dirs::data_local_dir() {
+        let bin = home
+            .join("WiiStore")
+            .join("tools")
+            .join(format!("{tool}{}", std::env::consts::EXE_SUFFIX));
+        if bin.is_file() {
+            return Command::new(bin);
+        }
+    }
+    #[allow(unused_mut)]
     let mut cmd = Command::new(tool);
     #[cfg(target_os = "macos")]
     for prefix in [
@@ -244,16 +269,5 @@ fn run(tool: &str, args: &[&str], input: &Path, flag: Option<&str>, out: &Path) 
             break;
         }
     }
-    let status = cmd
-        .args(args)
-        .arg(input)
-        .args(flag)
-        .arg(out)
-        .status()
-        .map_err(|e| io::Error::other(format!("{tool}: {e}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("{tool} failed ({status})")))
-    }
+    cmd
 }

@@ -2,6 +2,7 @@
 mod catalog;
 mod covers;
 mod library;
+mod preview;
 mod server;
 use eframe::egui;
 use server::Session;
@@ -13,7 +14,8 @@ use std::{
 };
 
 struct App {
-    external: catalog::Catalog,
+    preview: preview::Preview,
+    online: bool,
     home: PathBuf,
     roots: Vec<PathBuf>,
     ip: IpAddr,
@@ -33,7 +35,8 @@ impl App {
             .filter(|s| uuid::Uuid::parse_str(s).is_ok())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
         Self {
-            external: Default::default(),
+            preview: Default::default(),
+            online: false,
             home,
             roots,
             key,
@@ -51,6 +54,7 @@ impl App {
         fs::write(self.home.join("key"), &self.key)?;
         let games = library::scan(&self.roots);
         let session = Session {
+            online: catalog::Online::new(self.online),
             covers: covers::Covers::new(self.home.join("covers-3d")),
             games: Mutex::new(games),
             key: self.key.clone(),
@@ -76,7 +80,8 @@ impl App {
         ui.add_space(8.);
         ui.horizontal(|ui| {
             ui.heading(egui::RichText::new("Wii Store").size(30.).strong());
-            self.external.show(ui);
+            self.preview.button(ui);
+
             ui.label(
                 egui::RichText::new(if self.active.is_some() {
                     "●  SHARING"
@@ -114,7 +119,10 @@ impl App {
             let games = &catalog.games;
             ui.heading(format!("Library  ·  {} games", games.len()));
             ui.weak("Stop and restart sharing to rescan or change folders.");
-            if games.is_empty() {
+            if session.online.enabled {
+                ui.label("Roms Games enabled · Select a title in Game library on your Wii.");
+            }
+            if games.is_empty() && !session.online.enabled {
                 ui.label("No supported images found. Check the folders and disc headers.");
             }
             egui::ScrollArea::vertical()
@@ -140,6 +148,7 @@ impl App {
                 });
             drop(catalog);
             if stop {
+                session.online.stop();
                 for _ in 0..4 {
                     server.unblock();
                 }
@@ -188,11 +197,15 @@ impl App {
                         }
                     });
             });
+            ui.checkbox(&mut self.online, "Enable Roms Games on the Wii");
+            if self.online {
+                ui.weak("Downloads use temporary disk space. Only download titles you have rights to use.");
+            }
             ui.weak("Cover lookups send game IDs to GameTDB.");
             ui.weak("Use a trusted private network. Anyone with the address can read games and saves and add backups.");
             if ui
                 .add_enabled(
-                    !self.roots.is_empty(),
+                    self.online || !self.roots.is_empty(),
                     egui::Button::new(
                         egui::RichText::new("Start sharing").color(egui::Color32::BLACK),
                     )
