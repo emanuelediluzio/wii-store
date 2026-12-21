@@ -284,7 +284,10 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
 {
     if (desktop) {
         int k = choice(dev, NULL);
-        return k == 1 ? 3 : k;
+        if (k != 0) return k == 1 ? 3 : k;
+        const char *sources[] = {"Shared folders", "Roms Games"};
+        int source = menu("Choose a source", dev, sources, 2, 0, false);
+        return source == 1 ? 4 : source < 0 ? 5 : 0;
     }
     const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "Manage installed"};
     return menu("Choose a section", dev, modes, 4, 0, false);
@@ -540,7 +543,7 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
     }
 }
 
-static int list(const ws_hb_catalog_t *hb, const ws_installed_t *items, int count, int sel,
+static int list(bool online, const ws_hb_catalog_t *hb, const ws_installed_t *items, int count, int sel,
                 const ws_storage_t *dev, const char *filter)
 {
     sel = clamp(sel, count);
@@ -553,7 +556,8 @@ static int list(const ws_hb_catalog_t *hb, const ws_installed_t *items, int coun
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing() && hover < 0)
-            b = hit(0, 420, 130, 60)             ? BTN_B
+            b = online && hit(445, 420, 190, 60) ? BTN_RIGHT
+                : hit(0, 420, 130, 60)             ? BTN_B
                 : hit(291, 420, 170, 60)         ? BTN_PLUS
                 : (hb && hit(140, 420, 130, 60)) ? BTN_1
                                                  : BTN_NONE;
@@ -584,20 +588,21 @@ static int list(const ws_hb_catalog_t *hb, const ws_installed_t *items, int coun
         badge(37, 439, "B", "Back");
         if (hb)
             badge(163, 439, "1", "Search");
-        badge(316, 439, "+", "Next page");
-        badge(491, 439, "A", "Open");
+        badge(306, 439, "+", online ? "More" : "Next page");
+        if (online) badge(450, 439, ">", "Next page");
+        else badge(491, 439, "A", "Open");
         present();
     }
 }
 int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_storage_t *dev)
 {
-    return list(NULL, items, count, sel, dev, "");
+    return list(false, NULL, items, count, sel, dev, "");
 }
 int ui_hb_list(const ws_hb_catalog_t *hb, int sel, const ws_storage_t *dev, const char *query,
                const char *filter)
 {
     (void)query;
-    return list(hb, NULL, hb->count, sel, dev, filter);
+    return list(false, hb, NULL, hb->count, sel, dev, filter);
 }
 bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev)
 {
@@ -635,4 +640,17 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
             return 0;
     }
     return act;
+}
+
+int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, unsigned page)
+{
+    char label[48];
+    snprintf(label, sizeof label, "Roms Games   /   %u", page);
+    return list(true, rows, NULL, rows->count, sel, dev, label);
+}
+
+bool ui_online_confirm(const char *title, const ws_storage_t *dev)
+{
+    const char *options[] = {"Download and install", "Cancel"};
+    return menu(title, dev, options, 2, 0, false) == 0;
 }

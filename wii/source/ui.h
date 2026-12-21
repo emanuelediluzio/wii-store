@@ -52,4 +52,6 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev);
 /* Progress callback for http_download (B = cancel). */
 int  ui_progress(uint64_t done, uint64_t total, void *user);
 
+int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, unsigned page);
+bool ui_online_confirm(const char *title, const ws_storage_t *dev);
 #endif

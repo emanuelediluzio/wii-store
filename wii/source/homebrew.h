@@ -22,6 +22,7 @@ typedef struct {
     int            cat_count;
 } ws_hb_catalog_t;
 
+int online_fetch(const char *server, unsigned page, const char *query, ws_hb_catalog_t *out);
 int  homebrew_fetch(const char *server, const char *query,
                     const char *category, ws_hb_catalog_t *out);
 void homebrew_free(ws_hb_catalog_t *c);

@@ -36,19 +36,27 @@ static void mkdir_parents(const char *file_path)
     }
 }
 
-int homebrew_fetch(const char *server, const char *query,
+static int fetch_page(const char *server, unsigned page, const char *query,
                    const char *category, ws_hb_catalog_t *out)
 {
     char q_enc[192] = "", c_enc[96] = "", url[512];
     if (query && query[0]) url_encode(query, q_enc, sizeof(q_enc));
     if (category && category[0]) url_encode(category, c_enc, sizeof(c_enc));
 
-    snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s",
+    if (page)
+        snprintf(url, sizeof(url), "%s/api/v1/online?page=%u&q=%s", server, page, q_enc);
+    else
+        snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s",
              server, q_enc, c_enc);
     memset(out, 0, sizeof(*out));
 
     http_response_t r;
-    if (http_get(url, &r) != 0 || r.status != 200) {
+    int rc = http_get(url, &r);
+    if (!rc && r.status == 403) {
+        http_response_free(&r);
+        return -2;
+    }
+    if (rc != 0 || r.status != 200) {
         http_response_free(&r);
         return -1;
     }
@@ -145,4 +153,15 @@ int homebrew_install(const char *server, const ws_homebrew_t *hb,
 
     ws_json_free(json);
     return rc;
+}
+
+int homebrew_fetch(const char *server, const char *query,
+                   const char *category, ws_hb_catalog_t *out)
+{
+    return fetch_page(server, 0, query, category, out);
+}
+
+int online_fetch(const char *server, unsigned page, const char *query, ws_hb_catalog_t *out)
+{
+    return fetch_page(server, page, query, NULL, out);
 }

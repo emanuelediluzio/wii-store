@@ -17,6 +17,8 @@
 #include "saves.h"
 #include "artwork.h"
 #include "play.h"
+#include "ws_json.h"
+#include <unistd.h>
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -98,6 +100,98 @@ static void run_games(const ws_config_t *cfg, ws_storage_t *dev)
         ui_wait_button();
     }
     catalog_free(&cat);
+}
+
+static void online_install(const char *server, const ws_homebrew_t *row, ws_storage_t *dev)
+{
+    char url[256];
+    snprintf(url, sizeof url, "%s/api/v1/online/%s", server, row->name);
+    http_response_t r = {0};
+    int rc = http_post(url, "", &r);
+    bool started = !rc && r.status == 202;
+    http_response_free(&r);
+    if (!started) {
+        ui_message("Request unavailable. Refresh the catalog or finish the active download.");
+        return;
+    }
+    ws_game_t game = {0};
+    snprintf(game.title, sizeof game.title, "%s", row->display_name);
+    strcpy(game.platform, "wii");
+    for (;;) {
+        if (http_get(url, &r) || r.status != 200) {
+            http_response_free(&r);
+            ui_message("Lost contact with the desktop app.");
+            return;
+        }
+        ws_json_val_t *root = ws_json_parse(r.body);
+        http_response_free(&r);
+        if (!root) { ui_message("Invalid server response."); return; }
+        bool running = ws_json_u64(root, "running", 0);
+        const char *message = ws_json_str(root, "message", "Unknown error");
+        snprintf(game.id, sizeof game.id, "%s", ws_json_str(root, "id", ""));
+        ui_message("%s\n%s\n%s", game.title, message, running ? "B   Cancel" : "");
+        ws_json_free(root);
+        if (!running) break;
+        for (int i = 0; i < 20; i++) {
+            if (ui_poll_button() == BTN_B) {
+                strcat(url, "/cancel");
+                http_post(url, "", &r);
+                http_response_free(&r);
+                ui_message("Download cancelled.");
+                return;
+            }
+            usleep(50000);
+        }
+    }
+    if (strlen(game.id) != 6) return;
+    if (storage_game_installed(dev, game.id) && !ui_game_detail(&game, dev, true, server)) {
+        ui_message("Kept existing installation.");
+        return;
+    }
+    ui_message("%s", result_text(install_game(server, &game, dev, ui_progress, NULL)));
+}
+
+static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    unsigned page = 1;
+    char query[64] = "";
+    for (;;) {
+        ws_hb_catalog_t rows = {0};
+        ui_message("Loading Roms Games...");
+        int rc = online_fetch(cfg->server, page, query, &rows);
+        if (rc || !rows.count) {
+            homebrew_free(&rows);
+            ui_message(rc == -2 ? "Enable Roms Games before starting desktop sharing." :
+                       rc ? "Check the connection and update the desktop app." : "No results on this page.");
+            ui_wait_button();
+            if (rc) return;
+            if (page > 1) page--;
+            else if (*query) *query = 0;
+            else return;
+            continue;
+        }
+        int sel = 0;
+        for (;;) {
+            int k = ui_online_list(&rows, sel, dev, page);
+            if (k == -1 || k == -2) { homebrew_free(&rows); return; }
+            if (k == -3) {
+                if (!ui_input_text("Search Roms Games", query, sizeof query)) continue;
+                page = 1;
+                break;
+            }
+            if (k == -4 || k == -5) {
+                if (k == -4 && page > 1) page--;
+                if (k == -5 && page < 100) page++;
+                break;
+            }
+            if (k < 0 || k >= rows.count) continue;
+            sel = k;
+            if (!ui_online_confirm(rows.apps[k].display_name, dev)) continue;
+            online_install(cfg->server, &rows.apps[k], dev);
+            ui_wait_button();
+        }
+        homebrew_free(&rows);
+    }
 }
 
 static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
@@ -277,7 +371,9 @@ int main(void)
             int mode = ui_select_mode(dev, cfg.desktop);
             if (mode == -2) break;
             if (mode < 0) goto out;
-            if (mode == 0)      run_games(&cfg, dev);
+            if (mode == 5) continue;
+            if (mode == 4)      run_online(&cfg, dev);
+            else if (mode == 0)      run_games(&cfg, dev);
             else if (mode == 1) run_queue(&cfg, dev);
             else if (mode == 2) run_homebrew(&cfg, dev);
             else                run_installed(&cfg, dev);
