@@ -1,0 +1,285 @@
+use crate::{covers, library, theme};
+use eframe::egui::{self, ColorImage, TextureHandle, Ui};
+use rodio::{Decoder, OutputStream, Sink, Source};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::mpsc,
+};
+
+type Results = mpsc::Receiver<Vec<library::Game>>;
+type Art = mpsc::Receiver<(String, Option<ColorImage>)>;
+#[derive(Default)]
+pub struct Player {
+    games: Vec<library::Game>,
+    scan: Option<Results>,
+    art: Option<Art>,
+    images: HashMap<String, TextureHandle>,
+    query: String,
+    platform: usize,
+    initialized: bool,
+    emulator: Option<PathBuf>,
+    status: String,
+    playing: Option<(OutputStream, Sink)>,
+    volume: f32,
+}
+fn find() -> Option<PathBuf> {
+    let mut paths = vec![
+        PathBuf::from("/Applications/Dolphin.app/Contents/MacOS/Dolphin"),
+        PathBuf::from(r"C:\Program Files\Dolphin\Dolphin.exe"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        paths.push(home.join("Applications/Dolphin.app/Contents/MacOS/Dolphin"))
+    }
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        if dir.is_absolute() {
+            paths.push(dir.join(if cfg!(windows) {
+                "Dolphin.exe"
+            } else {
+                "dolphin-emu"
+            }));
+        }
+    }
+    paths.into_iter().find(|p| p.is_file())
+}
+pub fn launch(exe: &Path, path: &Path) -> io::Result<()> {
+    if !exe.is_file() || !path.is_file() {
+        return Err(io::Error::other(
+            "Choose Dolphin and an existing game file.",
+        ));
+    }
+    let mut child = Command::new(exe).arg("-e").arg(path).spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+impl Player {
+    pub fn new(home: &Path) -> Self {
+        Self {
+            volume: 0.24,
+            emulator: fs::read_to_string(home.join("dolphin.txt"))
+                .ok()
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+                .or_else(find),
+            ..Default::default()
+        }
+    }
+    fn scan(&mut self, mut roots: Vec<PathBuf>, home: &Path) {
+        let dir = home.join("covers-3d");
+        roots.push(home.join("From Wii"));
+        let (tx, rx) = mpsc::channel();
+        self.scan = Some(rx);
+        let (send, recv) = mpsc::channel();
+        self.art = Some(recv);
+        self.initialized = true;
+        std::thread::spawn(move || {
+            let mut games: Vec<_> = library::scan(&roots).games.into_values().collect();
+            games.sort_by_key(|g| g.title.to_lowercase());
+            let ids: Vec<_> = games.iter().map(|g| g.id.clone()).collect();
+            if tx.send(games).is_err() {
+                return;
+            }
+            for id in ids {
+                let p = dir.join(format!("{id}.png"));
+                let img = fs::read(&p)
+                    .ok()
+                    .or_else(|| covers::fetch(&p, &id))
+                    .and_then(|b| image::load_from_memory(&b).ok())
+                    .map(|im| {
+                        let v = im.thumbnail(176, 240).to_rgba8();
+                        ColorImage::from_rgba_unmultiplied(
+                            [v.width() as usize, v.height() as usize],
+                            v.as_raw(),
+                        )
+                    });
+                if send.send((id, img)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    fn play(&mut self, custom: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+        let (stream, handle) = OutputStream::try_default()?;
+        let sink = Sink::try_new(&handle)?;
+        sink.set_volume(self.volume);
+        if let Some(p) = custom {
+            let file = std::io::BufReader::new(fs::File::open(p)?);
+            sink.append(Decoder::new_looped(file)?);
+        } else {
+            let data = include_bytes!("../../wii/assets/menu.pcm")
+                .chunks_exact(2)
+                .map(|p| i16::from_be_bytes([p[0], p[1]]))
+                .collect::<Vec<_>>();
+            sink.append(rodio::buffer::SamplesBuffer::new(1, 16000, data).repeat_infinite());
+        }
+        self.playing = Some((stream, sink));
+        Ok(())
+    }
+    pub fn show(&mut self, ui: &mut Ui, home: &Path, roots: &[PathBuf], dest: Option<&PathBuf>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("My games");
+            if ui.button("Refresh").clicked() || !self.initialized {
+                let mut dirs = roots.to_vec();
+                if let Some(dir) = dest {
+                    if !dirs.contains(dir) {
+                        dirs.push(dir.clone())
+                    }
+                }
+                self.scan(dirs, home);
+            }
+            if ui.button("Choose Dolphin…").clicked() {
+                if let Some(mut f) = rfd::FileDialog::new().pick_file() {
+                    if f.extension().is_some_and(|s| s == "app") {
+                        f = f.join("Contents/MacOS/Dolphin")
+                    }
+                    if f.is_file() {
+                        let _ = fs::create_dir_all(home);
+                        let _ = fs::write(home.join("dolphin.txt"), f.to_string_lossy().as_bytes());
+                        self.emulator = Some(f);
+                        self.status.clear();
+                    }
+                }
+            }
+            if ui.button("Open game…").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Game", &["iso", "wbfs", "rvz", "gcz", "ciso", "dol", "elf"])
+                    .pick_file()
+                {
+                    self.start(&path);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Music");
+            if ui.button("Wii Store").clicked() {
+                self.status = self
+                    .play(None)
+                    .err()
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+            }
+            if ui.button("MP3 / WAV…").clicked() {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("Audio", &["wav", "mp3"])
+                    .pick_file()
+                {
+                    self.status = self
+                        .play(Some(p))
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                }
+            }
+            if ui.button("Off").clicked() {
+                self.playing = None;
+            }
+            ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false));
+            if let Some((_, sink)) = &self.playing {
+                sink.set_volume(self.volume);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search games"));
+            for (i, p) in ["All", "Wii", "GameCube"].iter().enumerate() {
+                ui.selectable_value(&mut self.platform, i, *p);
+            }
+        });
+        if self.scan.is_some() || self.art.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        if let Some(Ok(games)) = self.scan.as_ref().map(|r| r.try_recv()) {
+            self.games = games;
+            self.scan = None;
+        }
+        if let Some(r) = &self.art {
+            loop {
+                match r.try_recv() {
+                    Ok((id, Some(img))) => {
+                        self.images.insert(
+                            id.clone(),
+                            ui.ctx().load_texture(id, img, Default::default()),
+                        );
+                    }
+                    Ok(_) => (),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.art = None;
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        if !self.status.is_empty() {
+            ui.label(&self.status);
+        }
+        if self.scan.is_some() {
+            ui.spinner();
+        } else if self.games.is_empty() {
+            ui.label("Add folders under Shared folders, then refresh. No server required.");
+        }
+        let mut selected = None;
+        let q = self.query.to_lowercase();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let visible: Vec<_> = self
+                .games
+                .iter()
+                .filter(|g| {
+                    (self.platform == 0 || g.platform == ["", "wii", "gamecube"][self.platform])
+                        && g.title.to_lowercase().contains(&q)
+                })
+                .collect();
+            let columns = (ui.available_width() / 199.).floor().max(1.) as usize;
+            for row in visible.chunks(columns) {
+                ui.horizontal(|ui| {
+                    for g in row {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(184., 278.),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| {
+                                theme::panel().inner_margin(12).show(ui, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.set_width(158.);
+                                        if let Some(img) = self.images.get(&g.id) {
+                                            ui.add(
+                                                egui::Image::new(img)
+                                                    .fit_to_exact_size(egui::vec2(132., 180.)),
+                                            );
+                                        } else {
+                                            ui.allocate_ui(egui::vec2(132., 180.), |ui| {
+                                                ui.centered_and_justified(|ui| ui.heading(&g.id));
+                                            });
+                                        }
+                                        ui.add(egui::Label::new(&g.title).truncate())
+                                            .on_hover_text(&g.title);
+                                        if ui
+                                            .add(theme::button("Play in Dolphin", 148., true))
+                                            .clicked()
+                                        {
+                                            selected = Some(g.source.clone())
+                                        }
+                                    });
+                                });
+                            },
+                        );
+                    }
+                });
+            }
+        });
+        if let Some(p) = selected {
+            self.start(&p)
+        }
+    }
+    fn start(&mut self, p: &Path) {
+        self.status = match &self.emulator {
+            None => "Choose the Dolphin executable first.".into(),
+            Some(exe) => launch(exe, p)
+                .map(|_| "Dolphin started".to_string())
+                .unwrap_or_else(|e| e.to_string()),
+        };
+    }
+}

@@ -204,11 +204,13 @@ pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     let mut next = tab;
-    let mut x = r.center().x - 244.;
+    let mut x = r.center().x - 269.;
     for (i, (name, width)) in [
-        ("Shared folders", 165.),
-        ("Roms Games Shop", 204.),
-        ("Homebrew", 135.),
+        ("Shared folders", 144.),
+        ("Roms Games Shop", 193.),
+        ("Homebrew", 110.),
+        ("My games", 108.),
+        ("Friends", 90.),
     ]
     .into_iter()
     .enumerate()
@@ -234,7 +236,7 @@ pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
             bounds.center() + vec2(if i == 1 { 16. } else { 0. }, 0.),
             Align2::CENTER_CENTER,
             name,
-            FontId::new(17., heavy()),
+            FontId::new(15., heavy()),
             fg,
         );
         if resp.clicked() {
@@ -242,7 +244,10 @@ pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
         }
         x += width + 4.;
     }
-    let status = pos2(r.right() - 89., y);
+    if r.width() < 1130. {
+        return next;
+    }
+    let status = pos2(r.right() - 75., y);
     p.rect_filled(Rect::from_center_size(status, vec2(124., 35.)), 18, PALE);
     p.circle_filled(
         status - vec2(40., 0.),

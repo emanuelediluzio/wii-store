@@ -3,23 +3,26 @@
 <h1 align="center">Wii Store</h1>
 <p align="center">Browse Wii and GameCube games from your Wii, or bring your own collection.</p>
 
-Open **Roms Games Shop** on the Wii to search by title, browse covers and choose what to install on a FAT32 SD card or USB drive. You can also download to a folder on your computer. For games you already have, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii.
+There are two ways to use it.
 
-**What you need today** — Keep the desktop app running for catalog access and transfers. Installed games remain available offline. Disc images use a compatible loader for playback. Only download content you have permission to use.
+1. **Just the app.** Install Wii Store on the Wii, open **Roms Games Shop** and install straight to a FAT32 SD card or USB drive. No copying files by hand, no extra loaders to set up for browsing. From the same app you can play, chat with friends and send game invitations.
+2. **Your computer as a server.** For games that are not in the shop, or that you already keep on your computer, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii. The computer can also play them in Dolphin.
+
+**What you need today** — Keep the desktop app running for catalog access, transfers and the Friends room. Installed games remain available offline. Wii disc images boot through USB Loader GX and GameCube games through Nintendont. Wii Store is a client: it does not host any game, and you are responsible for only downloading and playing content you own or have permission to use.
 
 ## Downloads
 
-Install [Wii Store v0.4.2](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
+Install [Wii Store v0.5.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
-| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
@@ -113,11 +116,52 @@ Choose the drive, **Manage installed**, a title and **Play**. With no configurat
 | --- | --- |
 | ![Play action](assets/screenshots/play-play.jpg) | ![Wii-Tac-Toe title screen](assets/screenshots/play-started.jpg) |
 
-For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX for quick boot. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
+If USB Loader GX or Nintendont is missing when you press **Play**, Wii Store offers to install it from Open Shop Channel and then starts the game, so you never have to open another app first. For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX, which boots the game straight away without showing its menu. GameCube games skip GX and boot directly in Nintendont. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
 
 **Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. Choose **Use Wiimmfi for this game** and confirm to update the selected Wii title in GX. Choose **Use GX default server** to revert to the global preference. **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
+
+### Discs in the drive
+
+**My games** on the Wii also lists the disc in the drive, with a disc icon and its game ID. A GameCube disc starts in Nintendont (`apps/nintendont/boot.dol` on SD or USB) without visiting another menu. A Wii disc offers **Play disc (Wii Menu)**, which returns to the System Menu so the Disc Channel boots it, and **Online & USB Loader GX**, which opens GX for its disc launcher and Wiimmfi patching. Installed GameCube games also boot directly in Nintendont with memory card emulation and the USB flag set when the game lives on USB. Disc detection and the Nintendont hand-off are untested on hardware: Dolphin cannot run Nintendont, so Wii Store shows a notice there instead.
+
+| GameCube disc in My games | Wii disc options |
+| --- | --- |
+| ![GameCube disc listed first in My games](assets/screenshots/wii-disc-gamecube.jpg) | ![Wii disc launch options](assets/screenshots/wii-disc-menu.jpg) |
+
+
+Tested in Dolphin 2609b with a synthetic GameCube image and a Wii image set as the inserted disc: both were detected with their game IDs, and with no disc the list shows only installed items. 
+
+## Play on your computer
+
+**My games** on the desktop indexes the shared folders and shows the same 3D covers. Choose **Choose Dolphin…** once, then **Play in Dolphin** on any title, or **Open game…** for a file outside the library. The **Music** row plays the Wii Store loop, any MP3 or WAV you pick, or nothing.
+
+![Desktop library with Play in Dolphin buttons](assets/screenshots/desktop-my-games.jpg)
+
+## Friends and chat
+
+The computer that shares the library also hosts a small Friends room. Everyone talks to that computer directly over your network or Tailscale; no outside chat server is involved. There is a shared **Room** and a **private chat** with each friend, visible only to the two of you. On the desktop open **Friends**, choose a nickname (unique in the room), a short bio and one of six pixel avatars or a photo, then **Copy room invitation** and send it to friends; the invitation only opens the room and never grants access to the library. On the Wii press **1** on the home screen to open Friends: **1** switches between the Room and the friends list, **A** on a friend opens your private chat, **A** in a chat writes with the Wii keyboard, **+** sends a game invitation such as `MARIO KART 1234-5678-9000` (or toggles a favorite in the list), **2** edits your nickname, bio and picture. Members, online state, favorites and the last 40 messages are shared between Wii and desktop. Voice messages are not supported. To share a friend code during a game, press HOME, return to Wii Store, post the code and go back to the game.
+
+| Desktop | Wii (Dolphin) |
+| --- | --- |
+| ![Room chat on the Mac with a game invitation](assets/screenshots/desktop-friends.jpg) | ![Room chat on the Wii](assets/screenshots/wii-chat.jpg) |
+| ![Private chat on the Mac](assets/screenshots/desktop-dm.jpg) | ![Private chat on the Wii](assets/screenshots/wii-dm.jpg) |
+| ![Profile with pixel avatars on the Mac](assets/screenshots/desktop-profile.jpg) | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
+| | ![Choosing a picture on the Wii](assets/screenshots/wii-avatar.jpg) |
+
+Tested in Dolphin 2609b with the Mac app hosting the room and three simulated friends: the Wii joined with a nickname typed on the Wii keyboard, read the Room and an invitation, opened a private chat, received a private message and answered it, and changed its picture; the desktop showed the same Room, private threads, unread counts and avatars. A third member never received the private messages.
+
+## Use your computer from another network
+
+The Wii talks to the computer over plain HTTP on port 8090, so never forward that port to the internet. The simplest safe option is [Tailscale](https://tailscale.com/):
+
+1. Install Tailscale on the computer with your games and sign in.
+2. On the Wii's network, keep a device running Tailscale as a [subnet router](https://tailscale.com/kb/1019/subnets) (a Raspberry Pi, an old PC or a NAS), and approve the route in the Tailscale admin console. The Wii cannot run Tailscale itself.
+3. Enable the route on the computer with the games, then replace the LAN address in `apps/wii-store/config.ini` on the Wii with that computer's Tailscale address and keep the key, for example `server = http://100.101.102.103:8090/<your key>`.
+4. Friends on other networks join the room the same way, by pasting your Tailscale invitation in the desktop app.
+
+If both are on the same home network, nothing of this is needed: the LAN address works directly.
 
 ## 3D covers
 
@@ -190,3 +234,8 @@ Replace the example address with the server's IP. Use `server = http://192.168.1
 The Wii UI uses a prebuilt [Nunito font atlas](wii/assets/Nunito-OFL.txt). To regenerate it, run `python3 tools/font.py /path/to/Nunito.ttf` from `wii/` with freetype-py and the variable font installed.
 
 Use your own backups. This repository includes no games or saves. [MIT license](LICENSE).
+
+## Legal
+
+Wii Store is an unofficial project and is not affiliated with or endorsed by Nintendo. Wii, GameCube and related names are trademarks of their owners. The app does not host, sell or distribute games; third-party catalogs are reached directly by your devices and remain the responsibility of their operators. Indexing or linking does not make a download lawful: only download and play games you own or are otherwise allowed to use, and follow the law of your country.
+

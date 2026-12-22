@@ -17,7 +17,9 @@
 #include "ui.h"
 #include "saves.h"
 #include "artwork.h"
+#include <strings.h>
 #include "play.h"
+#include "disc.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -346,6 +348,30 @@ static int largest_first(const void *p, const void *q)
     return a->size_bytes > b->size_bytes ? -1 : 1;
 }
 
+
+/* Offers to install a loader from Open Shop Channel when it is missing. */
+static void ensure_loader(const ws_config_t *cfg, ws_storage_t *dev, const char *dir, const char *title)
+{
+    char path[96];
+    snprintf(path, sizeof path, "sd:/apps/%s/boot.dol", dir);
+    if (access(path, F_OK) == 0) return;
+    snprintf(path, sizeof path, "%sapps/%s/boot.dol", dev->root, dir);
+    if (access(path, F_OK) == 0 || !cfg->server[0]) return;
+    ui_message("%s is needed to play this game.\n\nA: install it now from Open Shop Channel\nB: not now", title);
+    if (ui_wait_button() != BTN_A) return;
+    ws_hb_catalog_t hb = {0};
+    ui_message("Looking up %s...", title);
+    int found = -1;
+    if (homebrew_fetch(cfg->server, title, "", &hb) == 0)
+        for (int i = 0; i < hb.count; i++)
+            if (!strcasecmp(hb.apps[i].name, dir)) found = i;
+    int rc = found < 0 ? -1 : homebrew_install(cfg->server, &hb.apps[found], dev->root, ui_progress, NULL);
+    storage_refresh_free(dev);
+    ui_message(rc == 0 ? "%s installed. Starting the game..." : "Could not install %s.\nUse Open Shop Channel.", title);
+    homebrew_free(&hb);
+    if (rc) ui_wait_button();
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
@@ -356,6 +382,16 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 
         if (count > 1)
             qsort(items, count, sizeof *items, largest_first);
+        ws_installed_t disc;
+        if (disc_probe(&disc)) {
+            ws_installed_t *grown = realloc(items, (count + 1) * sizeof *items);
+            if (grown) {
+                items = grown;
+                memmove(items + 1, items, count * sizeof *items);
+                items[0] = disc;
+                count++;
+            }
+        }
         int idx = ui_installed_list(items, count, sel, dev);
         if (idx < 0) {
             free(items);
@@ -365,6 +401,19 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         ws_installed_t cur = items[idx];
         free(items);
 
+        if (disc_item(&cur)) {
+            int pick = ui_disc_detail(&cur);
+            if (pick == 1 && !strcmp(cur.platform, "discgc"))
+                ensure_loader(cfg, dev, "nintendont", "Nintendont");
+            if (pick == 2)
+                ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+            if (pick) {
+                ui_message("Starting %s...", cur.name);
+                ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
+                ui_wait_button();
+            }
+            continue;
+        }
         int act = ui_installed_detail(&cur, cfg->desktop);
         if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
             ui_message("This action requires a server connection.");
@@ -379,10 +428,15 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
                 ui_wait_button();
             }
         } else if (act == 7) {
+            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
             ui_message("Opening USB Loader GX...");
             ui_message("%s", open_gx(dev));
             ui_wait_button();
         } else if (act == 6) {
+            if (!strcmp(cur.platform, "wii"))
+                ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+            else if (!strcmp(cur.platform, "gamecube"))
+                ensure_loader(cfg, dev, "nintendont", "Nintendont");
             ui_message("Starting %s...", cur.name);
             ui_message("%s", play_installed(&cur, dev));
             ui_wait_button();
@@ -466,7 +520,9 @@ int main(void)
                 goto out;
             if (mode == 5)
                 continue;
-            if (mode == 4)
+            if (mode == 6)
+                ui_friends(&cfg, dev);
+            else if (mode == 4)
                 run_online(&cfg, dev);
             else if (mode == 0)
                 run_games(&cfg, dev);

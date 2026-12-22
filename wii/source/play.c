@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <strings.h>
 #include "artwork.h"
 #include "play.h"
@@ -40,32 +41,19 @@ static u8 *argument_slot(dol_header *h, u32 length)
     return slot;
 }
 
-const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
+static bool in_dolphin(void)
 {
-    bool app = !strcmp(game->platform, "app");
-    char path[288];
-    if (app) {
-        snprintf(path, sizeof path, "%s/boot.dol", game->path);
-    } else {
-        for (int i = 0; i < 6; ++i)
-            if (!isalnum((unsigned char)game->id[i])) return "Invalid game ID.";
-        if (!storage_game_installed(dev, game->id)) return "Game file missing. Reinstall first.";
-        strcpy(path, "sd:/apps/usbloader_gx/boot.dol");
-    }
-    /* GX r1283 fails during initialization under Dolphin, even standalone. */
-    if (!app || !strcasecmp(game->name, "usbloader_gx")) {
-        int fd = IOS_Open("/dev/dolphin", 0);
-        if (fd >= 0) {
-            IOS_Close(fd);
-            return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
-        }
-    }
+    int fd = IOS_Open("/dev/dolphin", 0);
+    if (fd < 0) return false;
+    IOS_Close(fd);
+    return true;
+}
+
+/* Stages a DOL in MEM2 and jumps to it. args = argv[0] path followed by tail bytes. */
+static const char *boot_dol(const char *path, const void *tail, int tail_len)
+{
     FILE *f = fopen(path, "rb");
-    if (!app && !f && dev->id == DEV_USB) {
-        strcpy(path, "usb:/apps/usbloader_gx/boot.dol");
-        f = fopen(path, "rb");
-    }
-    if (!f) return app ? "Missing boot.dol." : "Install USB Loader GX in sd:/apps/usbloader_gx/";
+    if (!f) return "Missing boot.dol.";
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     rewind(f);
@@ -73,9 +61,10 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
         fclose(f);
         return "Invalid DOL size.";
     }
-    /* Reserve the staging buffer from the unused MEM2 arena. */
+    /* Reserve the staging buffer from the unused MEM2 arena: 512 B stub + 1.5 KiB args. */
     u8 *top = SYS_GetArena2Hi();
-    u8 *image = (u8 *)(((uintptr_t)top - len - 1024) & ~(uintptr_t)31);
+    u8 *stub = (u8 *)(((uintptr_t)top - 2048) & ~(uintptr_t)31);
+    u8 *image = (u8 *)(((uintptr_t)stub - len) & ~(uintptr_t)31);
     if (image < (u8 *)SYS_GetArena2Lo()) {
         fclose(f);
         return "Not enough free memory to launch.";
@@ -88,13 +77,14 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
         SYS_SetArena2Hi(top);
         return "Incomplete or unsupported DOL.";
     }
-    u8 *stub = top - 1024;
     char *args = (char *)stub + 512;
-    int size = sprintf(args, "%s", path) + 1;
-    if (!app) {
-        size += sprintf(args + size, "-sdmode=%d", dev->id == DEV_SD) + 1;
-        size += sprintf(args + size, "%s", game->id) + 1;
+    int size = snprintf(args, 256, "%s", path) + 1;
+    if (tail_len > 1536 - size - 1) {
+        SYS_SetArena2Hi(top);
+        return "Launch arguments too long.";
     }
+    memcpy(args + size, tail, tail_len);
+    size += tail_len;
     args[size++] = 0;
     struct __argv argv = {.argvMagic = ARGV_MAGIC, .commandLine = args, .length = size};
     _Static_assert(sizeof(argv) <= 24, "argument header too large");
@@ -114,4 +104,86 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
     IRQ_Disable();
     ((void (*)(void *))stub)(image);
     __builtin_unreachable();
+}
+
+/* Nintendont's NIN_CFG v11 (common/include/CommonConfig.h), passed as argv[1]. */
+typedef struct {
+    u32 magic, version, config, video_mode, language;
+    char game_path[255], cheat_path[255];
+    u32 max_pads, game_id;
+    u8 memcard_blocks;
+    s8 video_scale, video_offset;
+    u8 network_profile;
+    u32 wiiu_gamepad_slot;
+} nin_cfg;
+
+static const char *boot_nintendont(const char *game_path, const char *id, bool usb,
+                                   const ws_storage_t *dev)
+{
+    if (in_dolphin())
+        return "Nintendont requires a console here.\nOpen the disc image in Dolphin.";
+    char path[64];
+    snprintf(path, sizeof path, "%sapps/nintendont/boot.dol", dev->root);
+    if (access(path, F_OK) != 0)
+        strcpy(path, "sd:/apps/nintendont/boot.dol");
+    if (access(path, F_OK) != 0 && access("usb:/apps/nintendont/boot.dol", F_OK) == 0)
+        strcpy(path, "usb:/apps/nintendont/boot.dol");
+    if (access(path, F_OK) != 0)
+        return "Install Nintendont in sd:/apps/nintendont/";
+    static nin_cfg cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.magic = 0x01070CF6;
+    cfg.version = 0x0B;
+    /* Auto boot, memory card emulation, USB when the game sits on USB. */
+    cfg.config = (1u << 7) | (1u << 3) | (usb ? 1u << 10 : 0);
+    cfg.video_mode = 0;          /* NIN_VID_AUTO */
+    cfg.language = 0xFFFFFFFFu;  /* NIN_LAN_AUTO */
+    cfg.max_pads = 4;
+    cfg.memcard_blocks = 2;      /* 251 blocks */
+    snprintf(cfg.game_path, sizeof cfg.game_path, "%s", game_path);
+    memcpy(&cfg.game_id, id, 4);
+    return boot_dol(path, &cfg, sizeof cfg);
+}
+
+const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
+{
+    if (!strcmp(disc->platform, "discgc"))
+        return boot_nintendont("di", disc->id, false, dev);
+    /* Wii discs boot through the System Menu disc channel. */
+    music_stop();
+    artwork_shutdown();
+    storage_shutdown();
+    WPAD_Shutdown();
+    SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+    return "Could not return to the Wii Menu.";
+}
+
+const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
+{
+    if (!strcmp(game->platform, "app")) {
+        char path[288];
+        snprintf(path, sizeof path, "%s/boot.dol", game->path);
+        if (!strcasecmp(game->name, "usbloader_gx") && in_dolphin())
+            return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
+        return boot_dol(path, NULL, 0);
+    }
+    for (int i = 0; i < 6; ++i)
+        if (!isalnum((unsigned char)game->id[i])) return "Invalid game ID.";
+    if (!strcmp(game->platform, "gamecube")) {
+        const char *rel = strchr(game->path, ':');
+        char iso[256];
+        snprintf(iso, sizeof iso, "%s/game.iso", rel ? rel + 1 : game->path);
+        return boot_nintendont(iso, game->id, dev->id == DEV_USB, dev);
+    }
+    if (!storage_game_installed(dev, game->id)) return "Game file missing. Reinstall first.";
+    if (in_dolphin())
+        return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
+    char path[64], tail[64];
+    strcpy(path, "sd:/apps/usbloader_gx/boot.dol");
+    if (access(path, F_OK) != 0 && dev->id == DEV_USB)
+        strcpy(path, "usb:/apps/usbloader_gx/boot.dol");
+    if (access(path, F_OK) != 0) return "Install USB Loader GX in sd:/apps/usbloader_gx/";
+    int n = sprintf(tail, "-sdmode=%d", dev->id == DEV_SD) + 1;
+    n += sprintf(tail + n, "%s", game->id) + 1;
+    return boot_dol(path, tail, n);
 }
