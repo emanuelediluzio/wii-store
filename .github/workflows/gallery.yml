@@ -1,0 +1,55 @@
+name: Desktop screenshots
+on:
+  push:
+    branches: [codex/gallery-042]
+    paths: [.github/workflows/gallery.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest,ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-rs
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('src/main.rs')
+          s=p.read_text()
+          i=s.index('            Ok(Box::new(App::new(')
+          j=s.index('        }),',i)
+          p.write_text(s[:i]+'''            let mut app=App::new("Preview".into());
+                      app.ip=[127,0,0,1].into();
+                      app.roots=vec!["Games/Wii".into(), "Games/GameCube".into()];
+                      app.receive=cfg!(windows);
+                      app.online=cfg!(target_os="linux");
+                      Ok(Box::new(app))
+          '''+s[j:])
+          PY
+          cargo build --locked --release --features eframe/__screenshot --bin wii-store-pc
+      - if: runner.os == 'Windows'
+        run: |
+          curl -fsSL --retry 3 https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -o mesa.7z
+          echo 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08  mesa.7z' | sha256sum -c
+          7z x -y mesa.7z 'x64/*' -omesa >/dev/null
+          cp mesa/x64/*.dll target/release/
+          GALLIUM_DRIVER=llvmpipe EFRAME_SCREENSHOT_TO=windows.png timeout 45 target/release/wii-store-pc.exe
+      - if: runner.os == 'Linux'
+        run: |
+          EFRAME_SCREENSHOT_TO=linux.png timeout 45 xvfb-run -a target/release/wii-store-pc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-${{ matrix.os }}
+          path: desktop-rs/*.png
+          if-no-files-found: error
