@@ -1,6 +1,6 @@
 [package]
 name = "wii-store-pc"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 default-run = "wii-store-pc"
 description = "Wii Store desktop library server"
