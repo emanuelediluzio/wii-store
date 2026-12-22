@@ -913,6 +913,8 @@ static void online_cover(const ws_homebrew_t *g, const char *server, float x, fl
 int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, int page,
                    const char *server, const ws_filters_t *f)
 {
+    // Leave room for the selected cover to lift without touching the console switch.
+    enum { BAR_Y = 68, GRID_Y = 111, ROW_STEP = 127, TILE_H = 113 };
     int count = rows->count;
     sel = clamp(sel, count);
     char summary[160], page_label[48];
@@ -933,11 +935,11 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         ws_button_t b = ui_poll_button();
         int hover = -1, prev = sel;
         for (int i = 0; i < count; i++)
-            if (hit(42 + i % 5 * 112, 94 + i / 5 * 134, 106, 131))
+            if (hit(42 + i % 5 * 112, GRID_Y - 4 + i / 5 * ROW_STEP, 106, TILE_H + 8))
                 hover = i;
         if (hover >= 0)
             sel = hover;
-        if (b == BTN_A && pointing() && hover < 0 && hit(30, 60, 160, 30))
+        if (b == BTN_A && pointing() && hover < 0 && hit(30, BAR_Y - 2, 160, 30))
             return -7;
         if (b == BTN_A && pointing() && hover < 0) {
             b = hit(0, 180, 40, 120)     ? BTN_MINUS
@@ -964,10 +966,10 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         if (prev != sel)
             change = ticks;
         background("Roms Games Shop", dev);
-        box(34, 63, 152, 26, 13, hit(30, 60, 160, 30) ? 0x008adfff : BLUE);
-        center(110, 67, 15, WHITE, f->gc ? "Show Wii" : "Show GameCube", 144);
-        label(196, 68, 15, BLUE, summary, 290);
-        center(546, 68, 15, MUTED, page_label, 112);
+        box(34, BAR_Y, 152, 26, 13, hit(30, BAR_Y - 2, 160, 30) ? 0x008adfff : BLUE);
+        center(110, BAR_Y + 4, 15, WHITE, f->gc ? "Show Wii" : "Show GameCube", 144);
+        label(196, BAR_Y + 5, 15, BLUE, summary, 290);
+        center(546, BAR_Y + 5, 15, MUTED, page_label, 112);
         page_arrow(-1, page > 1);
         page_arrow(1, page < rows->pages);
         if (!count) {
@@ -977,8 +979,9 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         for (int i = 0; i < count; i++) {
             float lift = sel == i ? ease(ticks - change) : 0;
             float x = 95 + i % 5 * 112,
-                  y = 97 + i / 5 * 134 - 4 * lift + 12 * (1 - ease((int)(ticks - start) - i));
-            float h = 120 + 8 * lift, w = 94 + 6 * lift;
+                  y = GRID_Y + i / 5 * ROW_STEP - 4 * lift
+                      + 5 * (1 - ease((int)(ticks - start) - i));
+            float h = TILE_H + 8 * lift, w = 94 + 6 * lift;
             panel(x - w / 2, y, w, h, 11, i == sel);
             online_cover(&rows->apps[i], server, x, y - 2, h + 4);
         }
