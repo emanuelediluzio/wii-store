@@ -348,7 +348,11 @@ impl Chat {
         }
     }
     fn unread(&self, peer: &str) -> usize {
-        let total = self.lines.iter().filter(|l| self.peer_of(l) == peer).count();
+        let total = self
+            .lines
+            .iter()
+            .filter(|l| self.peer_of(l) == peer)
+            .count();
         total.saturating_sub(*self.seen.get(peer).unwrap_or(&0))
     }
     fn icon_of(&self, nick: &str) -> String {
@@ -522,61 +526,84 @@ impl Chat {
                 .show(ui, |ui| {
                     ui.set_width(232.);
                     ui.set_height(height);
-                    egui::ScrollArea::vertical()
-                        .id_salt("people")
-                        .show(ui, |ui| {
-                            let room_unread = self.unread("");
-                            if self.entry(ui, "", "Room", "Everyone here", true, room_unread) {
-                                self.thread.clear();
-                            }
-                            ui.add_space(6.);
-                            ui.label(egui::RichText::new("FRIENDS").small().color(MUTED));
-                            let me = self.profile.nick.clone();
-                            let people: Vec<_> = self
-                                .people
-                                .iter()
-                                .filter(|p| !p.nick.eq_ignore_ascii_case(&me))
-                                .map(|p| {
-                                    (p.nick.clone(), p.icon.clone(), p.bio.clone(), p.online, p.favorite)
-                                })
-                                .collect();
-                            if people.is_empty() {
-                                ui.label(
-                                    egui::RichText::new("Nobody else yet. Share your invitation.")
+                    ui.vertical(|ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("people")
+                            .show(ui, |ui| {
+                                let room_unread = self.unread("");
+                                if self.entry(ui, "", "Room", "Everyone here", true, room_unread) {
+                                    self.thread.clear();
+                                }
+                                ui.add_space(6.);
+                                ui.label(egui::RichText::new("FRIENDS").small().color(MUTED));
+                                let me = self.profile.nick.clone();
+                                let people: Vec<_> = self
+                                    .people
+                                    .iter()
+                                    .filter(|p| !p.nick.eq_ignore_ascii_case(&me))
+                                    .map(|p| {
+                                        (
+                                            p.nick.clone(),
+                                            p.icon.clone(),
+                                            p.bio.clone(),
+                                            p.online,
+                                            p.favorite,
+                                        )
+                                    })
+                                    .collect();
+                                if people.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "Nobody else yet. Share your invitation.",
+                                        )
                                         .color(MUTED),
-                                );
-                            }
-                            for (nick, icon, bio, online, fav) in people {
-                                let unread = self.unread(&nick);
-                                ui.horizontal(|ui| {
-                                    if self.entry(ui, &icon, &nick, &bio, online, unread) {
-                                        self.thread = nick.clone();
-                                    }
-                                    let star = if fav { "★" } else { "☆" };
-                                    if ui
-                                        .add(egui::Button::new(
-                                            egui::RichText::new(star).color(BLUE).size(18.),
-                                        ).frame(false))
-                                        .on_hover_text(if fav { "Remove favorite" } else { "Favorite" })
-                                        .clicked()
-                                        && self.rx.is_none()
-                                    {
-                                        action = Some(("star", nick.clone()));
-                                    }
-                                });
-                            }
-                        });
+                                    );
+                                }
+                                for (nick, icon, bio, online, fav) in people {
+                                    let unread = self.unread(&nick);
+                                    ui.horizontal(|ui| {
+                                        if self.entry(ui, &icon, &nick, &bio, online, unread) {
+                                            self.thread = nick.clone();
+                                        }
+                                        let star = if fav { "★" } else { "☆" };
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(star).color(BLUE).size(18.),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_text(if fav {
+                                                "Remove favorite"
+                                            } else {
+                                                "Favorite"
+                                            })
+                                            .clicked()
+                                            && self.rx.is_none()
+                                        {
+                                            action = Some(("star", nick.clone()));
+                                        }
+                                    });
+                                }
+                            });
+                    });
                 });
             ui.add_space(12.);
             // Conversation.
             ui.vertical(|ui| {
                 let peer = self.thread.clone();
-                let total = self.lines.iter().filter(|l| self.peer_of(l) == peer).count();
+                let total = self
+                    .lines
+                    .iter()
+                    .filter(|l| self.peer_of(l) == peer)
+                    .count();
                 self.seen.insert(peer.clone(), total);
                 ui.horizontal(|ui| {
                     if peer.is_empty() {
                         ui.label(theme::bold("Room", 20.).color(INK));
-                        ui.label(egui::RichText::new("Everyone in the room can read this").color(MUTED));
+                        ui.label(
+                            egui::RichText::new("Everyone in the room can read this").color(MUTED),
+                        );
                     } else {
                         avatar(ui, &self.icon_of(&peer), 30.);
                         ui.label(theme::bold(&peer, 20.).color(INK));
@@ -624,7 +651,11 @@ impl Chat {
         ui.horizontal(|ui| {
             for face in [":)", ":D", "<3", ";)", ":P", "GG"] {
                 if ui
-                    .add(egui::Button::new(egui::RichText::new(face).color(BLUE)).corner_radius(14).fill(PALE))
+                    .add(
+                        egui::Button::new(egui::RichText::new(face).color(BLUE))
+                            .corner_radius(14)
+                            .fill(PALE),
+                    )
                     .clicked()
                     && self.text.len() < 70
                 {
@@ -645,7 +676,11 @@ impl Chat {
             );
             let ready = self.rx.is_none() && !self.text.trim().is_empty();
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.add_enabled(ready, theme::button("Send", send_w, true)).clicked() || (enter && ready) {
+            if ui
+                .add_enabled(ready, theme::button("Send", send_w, true))
+                .clicked()
+                || (enter && ready)
+            {
                 action = Some(("say", self.text.clone()));
                 self.sent = Some(self.text.clone());
                 edit.request_focus();
@@ -674,7 +709,14 @@ impl Chat {
                 value = format!("@{} {value}", self.thread);
             }
             let p = &self.profile;
-            let body = format!("{}|{}|{}|{}|{op}|{}", p.id, p.nick, p.icon, p.bio, value.replace('|', "/"));
+            let body = format!(
+                "{}|{}|{}|{}|{op}|{}",
+                p.id,
+                p.nick,
+                p.icon,
+                p.bio,
+                value.replace('|', "/")
+            );
             let addr = if self.remote.is_empty() {
                 host.map(|ip| format!("{ip}:{}", key())).unwrap_or_default()
             } else {
@@ -689,10 +731,22 @@ impl Chat {
         }
     }
 
-    fn entry(&self, ui: &mut Ui, icon: &str, title: &str, sub: &str, online: bool, unread: usize) -> bool {
+    fn entry(
+        &self,
+        ui: &mut Ui,
+        icon: &str,
+        title: &str,
+        sub: &str,
+        online: bool,
+        unread: usize,
+    ) -> bool {
         let selected = self.thread == if icon.is_empty() { "" } else { title };
         let frame = egui::Frame::new()
-            .fill(if selected { WHITE } else { Color32::TRANSPARENT })
+            .fill(if selected {
+                WHITE
+            } else {
+                Color32::TRANSPARENT
+            })
             .stroke(egui::Stroke::new(
                 if selected { 2_f32 } else { 0_f32 },
                 if selected { AQUA } else { Color32::TRANSPARENT },
@@ -704,9 +758,10 @@ impl Chat {
                 ui.set_width(if icon.is_empty() { 196. } else { 168. });
                 ui.horizontal(|ui| {
                     if icon.is_empty() {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(38., 38.), egui::Sense::hover());
-                        ui.painter().rect_filled(r, 12, BLUE);
-                        theme::logo(ui.painter(), r.min + egui::vec2(9., 9.), 20.);
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(38., 38.), egui::Sense::hover());
+                        ui.painter().rect_filled(r, 12, WHITE);
+                        theme::logo(ui.painter(), r.min + egui::vec2(8., 8.), 22.);
                     } else {
                         avatar(ui, icon, 38.);
                     }
@@ -725,17 +780,30 @@ impl Chat {
                                 );
                             }
                         });
-                        ui.add(egui::Label::new(egui::RichText::new(sub).color(MUTED).small()).truncate());
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(sub).color(MUTED).small())
+                                .truncate(),
+                        );
                     });
                 });
             })
             .response
             .interact(egui::Sense::click());
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn bubble(&self, ui: &mut Ui, from: &str, icon: &str, invite: bool, text: &str, mine: bool, room: bool) {
+    fn bubble(
+        &self,
+        ui: &mut Ui,
+        from: &str,
+        icon: &str,
+        invite: bool,
+        text: &str,
+        mine: bool,
+        room: bool,
+    ) {
         let layout = if mine {
             egui::Layout::right_to_left(egui::Align::TOP)
         } else {
@@ -750,28 +818,39 @@ impl Chat {
                 .fill(if mine { BLUE } else { WHITE })
                 .stroke(egui::Stroke::new(
                     if invite { 2.5_f32 } else { 1_f32 },
-                    if invite { AQUA } else { Color32::from_rgb(196, 228, 245) },
+                    if invite {
+                        AQUA
+                    } else {
+                        Color32::from_rgb(196, 228, 245)
+                    },
                 ))
                 .corner_radius(16)
                 .inner_margin(egui::Margin::symmetric(14, 9))
                 .show(ui, |ui| {
-                    ui.set_max_width(max);
+                    let natural = ui.fonts(|f| {
+                        f.layout_no_wrap(text.to_owned(), egui::FontId::proportional(16.), INK)
+                            .size()
+                            .x
+                    });
+                    let head = if invite { 130. } else if !mine && room { 60. } else { 0. };
+                    ui.set_width(natural.max(head).min(max));
                     ui.vertical(|ui| {
                         if !mine && room {
                             ui.label(theme::bold(from, 14.).color(BLUE));
                         }
                         if invite {
-                            ui.label(
-                                theme::bold("GAME INVITATION", 12.)
-                                    .color(if mine { PALE } else { AQUA }),
-                            );
+                            ui.label(theme::bold("GAME INVITATION", 12.).color(if mine {
+                                PALE
+                            } else {
+                                AQUA
+                            }));
                         }
                         ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .size(16.)
-                                    .color(if mine { WHITE } else { INK }),
-                            )
+                            egui::Label::new(egui::RichText::new(text).size(16.).color(if mine {
+                                WHITE
+                            } else {
+                                INK
+                            }))
                             .wrap(),
                         );
                     });
@@ -837,7 +916,9 @@ mod tests {
         // Private messages reach only sender and recipient.
         r.update(&format!("{c}|Eve|Sun||poll|")).unwrap();
         std::thread::sleep(Duration::from_millis(460));
-        let mine = r.update(&format!("{b}|Wii|Moon||say|@mac see you at 9")).unwrap();
+        let mine = r
+            .update(&format!("{b}|Wii|Moon||say|@mac see you at 9"))
+            .unwrap();
         assert!(mine.contains("M|Wii|Mac|say|see you at 9"));
         let theirs = r.update(&format!("{a}|Mac|Star|Hello|poll|")).unwrap();
         assert!(theirs.contains("M|Wii|Mac|say|see you at 9"));
