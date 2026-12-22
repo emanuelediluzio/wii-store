@@ -110,8 +110,8 @@ fn library_range_and_versioned_saves() {
     );
     let transcript = String::from_utf8(talk).unwrap();
     assert!(
-        transcript.contains("M|Console|say|HELLO")
-            && transcript.contains("M|Computer|invite|Wii 123")
+        transcript.contains("M|Console||say|HELLO")
+            && transcript.contains("M|Computer||invite|Wii 123")
     );
     request("GET", "test/api/v1/online?page=1", "", &[], 403);
     request("POST", "wrong/api/v1/online/token", "", &[], 404);

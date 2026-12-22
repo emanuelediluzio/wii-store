@@ -6,6 +6,7 @@
 #include "artwork.h"
 #include "paint.h"
 #include "disc.h"
+#include "avatars.h"
 #include <gccore.h>
 #include <math.h>
 #include <ogc/lwp_watchdog.h>
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <strings.h>
 #include <wiiuse/wpad.h>
 
 void ui_init(void)
@@ -1155,105 +1157,314 @@ bool confirm_remove_copy(const ws_installed_t *item)
 }
 
 /* The room lives on the paired desktop. Never put the per-device ID on screen. */
-static void portrait(int x,int y,const char *pic)
+/* Preset pixel avatars (avatars.h) or a 12x12 / 16x16 grayscale photo in hex. */
+static void portrait(int x, int y, int size, const char *pic)
 {
-    if(strlen(pic)==144 && strspn(pic,"0123456789abcdef")==144) {
-        for(int i=0;i<144;i++) {
-            unsigned v=pic[i]<='9'?pic[i]-'0':pic[i]-'a'+10;
-            box(x+i%12*3,y+i/12*3,3,3,0,(v*14<<24)|((40+v*13)<<16)|((90+v*10)<<8)|255);
+    int len = strlen(pic);
+    for (int k = 0; k < AVATAR_COUNT; k++) {
+        if (strcmp(pic, avatar_names[k]))
+            continue;
+        float c = size / 16.f;
+        const char *px = avatar_pixels[k];
+        for (int row = 0; row < 16; row++)
+            for (int col = 0; col < 16;) {
+                int run = 1, v = px[row * 16 + col] - '0';
+                while (col + run < 16 && px[row * 16 + col + run] - '0' == v) run++;
+                box(x + col * c, y + row * c, run * c + .5f, c + .5f, 0, avatar_palette[k][v]);
+                col += run;
+            }
+        return;
+    }
+    if ((len == 144 || len == 256) && (int)strspn(pic, "0123456789abcdef") == len) {
+        int side = len == 256 ? 16 : 12;
+        float c = (float)size / side;
+        for (int i = 0; i < len; i++) {
+            unsigned v = pic[i] <= '9' ? pic[i] - '0' : pic[i] - 'a' + 10;
+            box(x + i % side * c, y + i / side * c, c + .5f, c + .5f, 0,
+                (v * 14 << 24) | ((40 + v * 13) << 16) | ((90 + v * 10) << 8) | 255);
         }
-    } else {
-        char letter[2]={*pic,0};
-        box(x,y,36,36,18,BLUE); center(x+18,y+6,18,WHITE,letter,32);
+        return;
+    }
+    box(x, y, size, size, size / 2, BLUE);
+}
+
+static int pick_avatar(const ws_storage_t *dev, int current)
+{
+    int sel = current;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int hover = -1;
+        for (int i = 0; i < AVATAR_COUNT; i++)
+            if (hit(86 + i % 3 * 166, 110 + i / 3 * 150, 136, 136)) hover = i;
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        if (b == BTN_RIGHT) sel = (sel + 1) % AVATAR_COUNT;
+        if (b == BTN_LEFT) sel = (sel + AVATAR_COUNT - 1) % AVATAR_COUNT;
+        if (b == BTN_DOWN || b == BTN_UP) sel = (sel + 3) % AVATAR_COUNT;
+        if (b == BTN_A && (!pointing() || hover >= 0)) return sel;
+        if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(460, 423, 160, 57))) return current;
+        background("Picture", dev);
+        for (int i = 0; i < AVATAR_COUNT; i++) {
+            int x = 86 + i % 3 * 166, y = 110 + i / 3 * 150;
+            panel(x, y, 136, 136, 22, i == sel);
+            portrait(x + 20, y + 14, 96, avatar_names[i]);
+        }
+        center(320, 72, 18, MUTED, "Choose how friends see you", 500);
+        foot();
+        badge(43, 439, "A", "Choose");
+        badge(513, 439, "B", "Back");
+        present();
     }
 }
-void ui_friends(const ws_config_t *cfg,const ws_storage_t *dev)
+
+#define MAX_PEOPLE 24
+#define MAX_LINES 150
+typedef struct { char *nick, *icon, *bio; bool online, favorite; } person_t;
+typedef struct { char *from, *to, *text; bool invite; } line_t;
+static char seen_peer[MAX_PEOPLE + 1][17];
+static int seen_count[MAX_PEOPLE + 1], seen_used;
+
+static int *seen_slot(const char *peer)
 {
-    if(!cfg->chat_id[0]) {
+    for (int i = 0; i < seen_used; i++)
+        if (!strcasecmp(seen_peer[i], peer)) return &seen_count[i];
+    if (seen_used > MAX_PEOPLE) return &seen_count[MAX_PEOPLE];
+    snprintf(seen_peer[seen_used], 17, "%s", peer);
+    seen_count[seen_used] = 0;
+    return &seen_count[seen_used++];
+}
+
+/* "" for the room, otherwise the other person in a private conversation. */
+static const char *peer_of(const line_t *l, const char *me)
+{
+    if (!*l->to) return "";
+    return strcasecmp(l->from, me) ? l->from : l->to;
+}
+
+void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
+{
+    if (!cfg->chat_id[0]) {
         ui_message("Save a new config.ini in the desktop app.\nUse a separate file for each Wii.");
-        ui_wait_button();return;
+        ui_wait_button();
+        return;
     }
-    static char nick[17],bio[41];
+    static char nick[17], bio[41];
     static int avatar;
-    const char *icons[]={"Star","Cloud","Wave","Leaf","Moon","Sun"};
-    if(!nick[0] && !ui_input_text("Nickname (2-16 letters or digits)",nick,sizeof nick)) return;
-    char url[200],value[73]="",body[320];
-    snprintf(url,sizeof url,"%s/api/v1/friends",cfg->server);
-    const char *op="poll";
-    bool people=false;
-    int offset=0;
-    for(;;) {
-        snprintf(body,sizeof body,"%s|%s|%s|%s|%s|%s",cfg->chat_id,nick,icons[avatar],bio,op,value);
-        http_response_t res={0};
-        int rc=http_post(url,body,&res);
-        if(rc || res.status!=200 || !res.body || res.body_len>16384) {
-            bool invalid=res.status==409 || res.status==400;
-            ui_message("%s",invalid?"Nickname taken or invalid. Try another.":"Friends unavailable. Check your computer.");
-            if(invalid) nick[0]=0;
-            http_response_free(&res);ui_wait_button();return;
+    if (!nick[0] && !ui_input_text("Nickname (2-16 letters or digits)", nick, sizeof nick)) return;
+    char url[200], value[97] = "", body[640];
+    snprintf(url, sizeof url, "%s/api/v1/friends", cfg->server);
+    const char *op = "poll";
+    enum { ROOM, PEOPLE, PRIVATE } view = ROOM;
+    char peer[17] = "";
+    int psel = 0, scroll = 0;
+    for (;;) {
+        snprintf(body, sizeof body, "%s|%s|%s|%s|%s|%s", cfg->chat_id, nick, avatar_names[avatar], bio,
+                 op, value);
+        http_response_t res = {0};
+        int rc = http_post(url, body, &res);
+        if (rc || res.status != 200 || !res.body || res.body_len > 32768) {
+            int st = res.status;
+            http_response_free(&res);
+            if (st == 404 && view == PRIVATE) {
+                ui_message("%s has left the room.", peer);
+                ui_wait_button();
+                view = PEOPLE; op = "poll"; value[0] = 0;
+                continue;
+            }
+            if (st == 429) { op = "poll"; value[0] = 0; continue; }
+            bool invalid = st == 409 || st == 400;
+            ui_message("%s", invalid ? "Nickname taken or invalid. Try another."
+                                     : "Friends unavailable. Check your computer.");
+            if (invalid) nick[0] = 0;
+            ui_wait_button();
+            return;
         }
-        op="poll";value[0]=0;
-        char *rows[40][6]; int count=0;
-        char *save=NULL;
-        for(char *line=strtok_r(res.body,"\n",&save);line && count<40;line=strtok_r(NULL,"\n",&save)){
-            if(*line!=(people?'P':'M'))continue;
-            int n=0;
-            while(line && n<6){rows[count][n++]=line;char *sep=strchr(line,'|');if(!sep)break;*sep=0;line=sep+1;}
-            if(n==(people?6:4)) count++;
+        op = "poll";
+        value[0] = 0;
+        static person_t people[MAX_PEOPLE];
+        static line_t lines[MAX_LINES];
+        int np = 0, nl = 0;
+        char *save = NULL;
+        for (char *line = strtok_r(res.body, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            char *f[6];
+            int n = 0;
+            while (n < 6) {
+                f[n++] = line;
+                char *sep = strchr(line, '|');
+                if (!sep) break;
+                *sep = 0;
+                line = sep + 1;
+            }
+            if (n == 6 && *f[0] == 'P' && np < MAX_PEOPLE)
+                people[np++] = (person_t){f[1], f[4], f[5], *f[2] == '1', *f[3] == '1'};
+            else if (n == 5 && *f[0] == 'M' && nl < MAX_LINES)
+                lines[nl++] = (line_t){f[1], f[2], f[4], !strcmp(f[3], "invite")};
         }
-        int last=count>5?count-5:0;
-        if(offset>last)offset=last;
-        int first=people?offset:last-offset;
-        unsigned start=ticks;
-        bool leave=false;
-        while(ticks-start<180) {
-            ws_button_t b=ui_poll_button();
-            if(b==BTN_HOME || b==BTN_B){leave=true;break;}
-            if(b==BTN_1 || (b==BTN_A && hit(129,420,145,60))){people=!people;offset=0;break;}
-            if(b==BTN_UP && first>0) first--;
-            if(b==BTN_DOWN && first<last) first++;
-            offset=people?first:last-first;
-            if(b==BTN_2 || (b==BTN_A && hit(274,420,145,60))){
-                const char *opts[]={"Nickname","About me","Avatar","Favorite by name","Send a smile :)","Back"};
-                int a=menu("My profile",dev,opts,6,0,false);
-                if(a==0)ui_input_text("Nickname",nick,sizeof nick);
-                if(a==1)ui_input_text("About me",bio,sizeof bio);
-                if(a==2){int pick=menu("Avatar",dev,icons,6,avatar,false);if(pick>=0)avatar=pick;}
-                if(a==3 && ui_input_text("Toggle favorite",value,17) && *value)op="star";
-                if(a==4){op="say";strcpy(value,":)");people=false;}
+        /* Friends list without me. */
+        static person_t *friends[MAX_PEOPLE];
+        int nf = 0;
+        for (int i = 0; i < np; i++)
+            if (strcasecmp(people[i].nick, nick)) friends[nf++] = &people[i];
+        psel = clamp(psel, nf);
+        const char *thread = view == PRIVATE ? peer : "";
+        static line_t *shown[MAX_LINES];
+        int ns = 0;
+        for (int i = 0; i < nl; i++)
+            if (!strcasecmp(peer_of(&lines[i], nick), thread)) shown[ns++] = &lines[i];
+        if (view != PEOPLE) *seen_slot(thread) = ns;
+        unsigned start = ticks;
+        bool leave = false, refresh = false;
+        while (!refresh && ticks - start < 120) {
+            ws_button_t b = ui_poll_button();
+            int visible = 5, maxscroll = ns > visible ? ns - visible : 0;
+            if (scroll > maxscroll) scroll = maxscroll;
+            int hover = -1;
+            if (view == PEOPLE) {
+                int top = psel / 5 * 5;
+                for (int i = 0; i < 5 && top + i < nf; i++)
+                    if (hit(42, 93 + i * 64, 556, 58)) hover = top + i;
+                if (hover >= 0 && hover != psel) ui_sound(SOUND_FOCUS);
+                if (hover >= 0) psel = hover;
+            }
+            if (b == BTN_HOME) { leave = true; break; }
+            if (b == BTN_B || (b == BTN_A && hit(540, 420, 100, 60))) {
+                if (view == PRIVATE) { view = PEOPLE; scroll = 0; refresh = true; break; }
+                leave = true;
                 break;
             }
-            bool invite=b==BTN_PLUS || (b==BTN_A && hit(419,420,134,60));
-            if(invite || (b==BTN_A && (!pointing() || hit(12,420,117,60)))){
-                if(ui_input_text(invite?"Game and friend code":"Write a message",value,sizeof value) && *value) {
-                    op=invite?"invite":"say";people=false;offset=0;
-                }
+            if (b == BTN_1 || (b == BTN_A && hit(129, 420, 145, 60))) {
+                view = view == ROOM ? PEOPLE : ROOM;
+                scroll = 0;
+                refresh = true;
                 break;
             }
-            if(b==BTN_A && hit(553,420,87,60)){leave=true;break;}
-            background(people?"Friends":"Room chat",dev);
-            label(46,66,16,BLUE,nick,180);
-            label(230,66,15,MUTED,people?"Up / Down to scroll":"Shared room  /  Up or Down to scroll",365);
-            if(!count)center(320,218,22,MUTED,"Say hello to your friends!",490);
-            for(int i=first;i<count && i<first+5;i++) {
-                int y=93+(i-first)*64;char **v=rows[i];
-                panel(42,y,556,58,14,false);
-                if(people){
-                    portrait(58,y+10,v[4]);label(108,y+6,18,INK,v[1],208);
-                    label(108,y+31,15,MUTED,v[5],460);
-                    label(335,y+6,16,BLUE,*v[3]=='1'?"Favorite":"",100);
-                    label(472,y+6,16,*v[2]=='1'?BLUE:MUTED,*v[2]=='1'?"Online":"Offline",111);
-                } else {
-                    label(58,y+4,16,BLUE,v[1],184);
-                    if(!strcmp(v[2],"invite")) label(292,y+4,16,BLUE,"Game invitation",236);
-                    label(58,y+28,17,INK,v[3],516);
+            if (view == PEOPLE) {
+                if (b == BTN_UP && psel > 0) psel--;
+                if (b == BTN_DOWN && psel + 1 < nf) psel++;
+                if (b == BTN_PLUS && nf) {
+                    snprintf(value, sizeof value, "%s", friends[psel]->nick);
+                    op = "star";
+                    refresh = true;
+                    break;
                 }
+                if (b == BTN_A && nf && (!pointing() || hover >= 0)) {
+                    snprintf(peer, sizeof peer, "%s", friends[psel]->nick);
+                    view = PRIVATE;
+                    scroll = 0;
+                    refresh = true;
+                    break;
+                }
+            } else {
+                if (b == BTN_UP && scroll < maxscroll) scroll++;
+                if (b == BTN_DOWN && scroll > 0) scroll--;
             }
-            foot();badge(26,439,"A","Write");badge(143,439,"1",people?"Chat":"Friends");
-            badge(281,439,"2","Profile");badge(422,439,"+","Invite");badge(550,439,"B","Exit");present();
+            if (b == BTN_2 || (b == BTN_A && hit(274, 420, 145, 60))) {
+                const char *opts[] = {"Nickname", "About me", "Picture", "Back"};
+                int a = menu("My profile", dev, opts, 4, 0, false);
+                if (a == 0) ui_input_text("Nickname", nick, sizeof nick);
+                if (a == 1) ui_input_text("About me", bio, sizeof bio);
+                if (a == 2) avatar = pick_avatar(dev, avatar);
+                refresh = true;
+                break;
+            }
+            bool invite = view != PEOPLE && (b == BTN_PLUS || (b == BTN_A && hit(419, 420, 121, 60)));
+            if (view != PEOPLE && (invite || (b == BTN_A && (!pointing() || hit(12, 420, 117, 60))))) {
+                char text[73] = "";
+                if (ui_input_text(invite ? "Game and friend code" : "Write a message", text, sizeof text) &&
+                    *text) {
+                    if (view == PRIVATE)
+                        snprintf(value, sizeof value, "@%s %s", peer, text);
+                    else
+                        snprintf(value, sizeof value, "%s", text);
+                    op = invite ? "invite" : "say";
+                    scroll = 0;
+                }
+                refresh = true;
+                break;
+            }
+
+            /* Header */
+            background(view == PEOPLE ? "Friends" : view == ROOM ? "Room chat" : "Private chat", dev);
+            portrait(46, 62, 24, avatar_names[avatar]);
+            label(78, 64, 16, BLUE, nick, 150);
+            if (view == PRIVATE) {
+                const char *icon = "";
+                for (int i = 0; i < nf; i++)
+                    if (!strcasecmp(friends[i]->nick, peer)) icon = friends[i]->icon;
+                portrait(300, 62, 24, icon);
+                label(332, 64, 16, INK, peer, 170);
+                label(500, 64, 14, MUTED, "Only you two", 110);
+            } else if (view == ROOM) {
+                label(250, 64, 15, MUTED, "Everyone in the room   /   Up, Down: scroll", 350);
+            } else {
+                label(250, 64, 15, MUTED, "A: private chat   /   +: favorite", 350);
+            }
+
+            if (view == PEOPLE) {
+                if (!nf) center(320, 218, 21, MUTED, "Nobody else here yet. Share your invitation.", 520);
+                int top = psel / 5 * 5;
+                for (int i = top; i < nf && i < top + 5; i++) {
+                    person_t *p = friends[i];
+                    int y = 93 + (i - top) * 64;
+                    panel(42, y, 556, 58, 14, i == psel);
+                    portrait(54, y + 7, 44, p->icon);
+                    label(110, y + 6, 18, INK, p->nick, 200);
+                    label(110, y + 31, 15, MUTED, p->bio, 330);
+                    int unread = 0;
+                    for (int k = 0; k < nl; k++)
+                        if (!strcasecmp(peer_of(&lines[k], nick), p->nick)) unread++;
+                    unread -= *seen_slot(p->nick);
+                    if (unread > 0) {
+                        char n[8];
+                        snprintf(n, sizeof n, "%d", unread > 99 ? 99 : unread);
+                        box(330, y + 16, 30, 26, 13, BLUE);
+                        center(345, y + 18, 15, WHITE, n, 28);
+                    }
+                    if (p->favorite) label(376, y + 16, 15, BLUE, "Favorite", 90);
+                    box(478, y + 23, 11, 11, 5, p->online ? 0x1fb978ff : 0xb2c2d2ff);
+                    label(496, y + 16, 15, p->online ? INK : MUTED, p->online ? "Online" : "Offline", 90);
+                }
+            } else {
+                if (!ns)
+                    center(320, 218, 22, MUTED,
+                           view == ROOM ? "Say hello to your friends!" : "Start a private conversation.", 490);
+                int first = ns - visible - scroll;
+                if (first < 0) first = 0;
+                for (int i = first, row = 0; i < ns && row < visible; i++, row++) {
+                    line_t *l = shown[i];
+                    int y = 93 + row * 64;
+                    bool mine = !strcasecmp(l->from, nick);
+                    int w = 452;
+                    if (mine) {
+                        box(598 - w, y, w, 56, 16, l->invite ? AQUA : BLUE);
+                        if (l->invite) label(598 - w + 16, y + 4, 13, WHITE, "GAME INVITATION", 200);
+                        label(598 - w + 16, y + (l->invite ? 24 : 16), 18, WHITE, l->text, w - 32);
+                    } else {
+                        const char *icon = "";
+                        for (int k = 0; k < np; k++)
+                            if (!strcasecmp(people[k].nick, l->from)) icon = people[k].icon;
+                        portrait(42, y + 8, 40, icon);
+                        panel(92, y, w, 56, 16, l->invite);
+                        label(108, y + 4, 14, BLUE, l->from, 160);
+                        if (l->invite) label(280, y + 4, 13, AQUA, "GAME INVITATION", 200);
+                        label(108, y + 26, 17, INK, l->text, w - 32);
+                    }
+                }
+                if (scroll) center(320, 404, 13, MUTED, "Down: newer messages", 300);
+            }
+            foot();
+            if (view == PEOPLE)
+                badge(26, 439, "A", "Chat");
+            else
+                badge(26, 439, "A", "Write");
+            badge(143, 439, "1", view == ROOM ? "Friends" : "Room");
+            badge(281, 439, "2", "Profile");
+            badge(422, 439, "+", view == PEOPLE ? "Favorite" : "Invite");
+            badge(550, 439, "B", view == PRIVATE ? "Back" : "Exit");
+            present();
         }
         http_response_free(&res);
-        if(leave)return;
+        if (leave) return;
     }
 }
 
