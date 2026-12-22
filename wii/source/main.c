@@ -369,6 +369,15 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
             ui_message("This action requires a server connection.");
             ui_wait_button();
+        } else if (act == 8) {
+            if (!copy_disc(cfg->server, &cur))
+                ui_wait_button();
+            else if (confirm_remove_copy(&cur)) {
+                int rc = storage_delete_dir(dev, cur.path);
+                ui_message("%s", rc ? "Could not remove local game."
+                                    : "Game archived. Local saves kept.");
+                ui_wait_button();
+            }
         } else if (act == 7) {
             ui_message("Opening USB Loader GX...");
             ui_message("%s", open_gx(dev));

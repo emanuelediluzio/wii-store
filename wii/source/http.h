@@ -28,4 +28,7 @@ void http_response_free(http_response_t *r);
 int  http_download(const char *url, const char *dest_path, uint64_t offset,
                    uint64_t total, http_progress_cb cb, void *user);
 
+int http_send_disc(const char *url, char paths[][288], const uint64_t *sizes, int count,
+                   uint64_t total, http_progress_cb cb);
+
 #endif

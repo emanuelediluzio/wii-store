@@ -336,3 +336,52 @@ end:
     fclose(fp);
     return rc;
 }
+
+// Stream split WBFS parts without buffering a disc in MEM1. The desktop checks
+// the trailer and disc header before publishing the directory and returning 201.
+int http_send_disc(const char *url,char paths[][288],const uint64_t *sizes,int count,
+                   uint64_t total,http_progress_cb cb)
+{
+    char host[128],path[768],req[1024];
+    uint16_t port;
+    if(parse_url(url,host,sizeof host,&port,path,sizeof path))return -1;
+    int sock=connect_host(host,port);
+    if(sock<0)return -1;
+    char *buf=malloc(DL_CHUNK);
+    FILE *f=NULL;
+    int result=-1;
+    int n=snprintf(req,sizeof req,"POST %s HTTP/1.1\r\nHost: %s:%u\r\nContent-Type: application/octet-stream\r\nContent-Length: %llu\r\nConnection: close\r\n\r\n",path,host,port,(unsigned long long)total+4);
+    if(!buf||n<=0||n>=(int)sizeof req||send_all(sock,req,n))goto end;
+    uint32_t table[256],crc=0xffffffff;
+    for(unsigned i=0;i<256;i++){
+        uint32_t x=i;
+        for(int j=0;j<8;j++)x=(x>>1)^((x&1)?0xedb88320:0);
+        table[i]=x;
+    }
+    uint64_t sent=0;
+    for(int i=0;i<count;i++){
+        f=fopen(paths[i],"rb");
+        if(!f)goto end;
+        uint64_t left=sizes[i];
+        while(left){
+            size_t len=left<DL_CHUNK?(size_t)left:DL_CHUNK;
+            if(fread(buf,1,len,f)!=len||send_all(sock,buf,len))goto end;
+            for(size_t j=0;j<len;j++)crc=table[(crc^(unsigned char)buf[j])&255]^(crc>>8);
+            sent+=len;left-=len;
+            if(cb(sent,total,"Copying to computer")){result=-2;goto end;}
+        }
+        fclose(f);f=NULL;
+    }
+    crc=htonl(~crc);
+    if(send_all(sock,(char *)&crc,4))goto end;
+    char *body;
+    size_t initial;
+    int status;
+    int64_t length;
+    if(!read_headers(sock,buf,HDR_BUF,&body,&initial,&status,&length)&&status==201)result=0;
+end:
+    if(f)fclose(f);
+    free(buf);
+    net_close(sock);
+    return result;
+}

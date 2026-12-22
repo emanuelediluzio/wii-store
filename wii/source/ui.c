@@ -100,7 +100,14 @@ ws_button_t ui_poll_button(void)
     }
     if (gc != BTN_NONE || (b >= BTN_UP && b <= BTN_RIGHT))
         pointer_hide();
-    return gc == BTN_NONE ? b : gc;
+    ws_button_t key = gc == BTN_NONE ? b : gc;
+    if (key == BTN_A || key == BTN_PLUS)
+        ui_sound(SOUND_ACCEPT);
+    else if (key == BTN_B || key == BTN_MINUS)
+        ui_sound(SOUND_BACK);
+    else if (key != BTN_NONE)
+        ui_sound(SOUND_FOCUS);
+    return key;
 }
 
 ws_button_t ui_wait_button(void)
@@ -143,7 +150,6 @@ void ui_message(const char *fmt, ...)
 
 int ui_progress(uint64_t done, uint64_t total, void *user)
 {
-    (void)user;
     static int last = -1;
     int pct = total ? (int)(done * 100 / total) : 0;
     if (pct != last) {
@@ -153,7 +159,7 @@ int ui_progress(uint64_t done, uint64_t total, void *user)
         last = pct;
         background("Transfer", NULL);
         panel(58, 135, 524, 182, 24, false);
-        center(320, 163, 26, INK, "Downloading", 480);
+        center(320, 163, 26, INK, user ? (const char *)user : "Downloading", 480);
         box(100, 217, 440, 14, 7, 0xd7e9f8ff);
         box(100, 217, 4.4f * pct, 14, 7, AQUA);
         center(320, 254, 19, MUTED, size, 480);
@@ -205,6 +211,8 @@ static int choice(const ws_storage_t *dev, const ws_storage_t *drives)
         for (int i = 0; i < 2; i++)
             if (hit(64 + i * 268, 156, 244, 206))
                 hover = i;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b >= BTN_UP && b <= BTN_RIGHT)
@@ -261,6 +269,8 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
         for (int i = 0; i < count; i++)
             if (hit(94, top + i * step, 452, 50))
                 hover = i;
+        if (hover >= 0 && hover != selected)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             selected = hover;
         if (b == BTN_DOWN)
@@ -318,6 +328,8 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
             for (int i = 1; i < 4; i++)
                 if (hit(47, 151 + i * 62, 546, 55))
                     hover = i;
+            if (hover >= 0 && hover != sel)
+                ui_sound(SOUND_FOCUS);
             if (hover >= 0)
                 sel = hover;
             if (b == BTN_UP)
@@ -422,6 +434,8 @@ int ui_game_list(const ws_catalog_t *cat, int sel, const ws_storage_t *dev, cons
             if (hit(42 + i % COLS * 112, 97 + i / COLS * 138, 106, 135) &&
                 sel / PAGE * PAGE + i < count)
                 hover = sel / PAGE * PAGE + i;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing()) {
@@ -566,6 +580,8 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
         for (int i = 0; i < 50; i++)
             if (hit(43 + i % 10 * 56, 136 + i / 10 * 54, 49, 46))
                 hover = i;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b == BTN_HOME)
@@ -632,6 +648,8 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
         for (int i = 0; i < 6 && top + i < count; i++)
             if (hit(44, 91 + i * 53, 552, 46))
                 hover = top + i;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing() && hover < 0)
@@ -757,20 +775,53 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     if (item->id[0]) {
         options[count] = options[count - 1];
         actions[count] = 3;
-        options[count - 1] = "Online & USB Loader GX";
+        options[count - 1] =
+            !strcmp(item->platform, "wii") ? "Online & USB Loader GX" : "Open USB Loader GX";
         actions[count - 1] = 7;
         count++;
+    }
+    if (desktop && item->id[0]) {
+        options[2] = "Games & save backups";
+        actions[2] = 8;
+        for (int i = 3; i < count - 1; i++) {
+            options[i] = options[i + 1];
+            actions[i] = actions[i + 1];
+        }
+        count--;
     }
     int k = menu(item->name, NULL, options, count, 0, true);
     if (k < 0)
         return 0;
     int act = actions[k];
+    if (act == 8) {
+        const char *opts[] = {"Copy game to computer", "Back up save", "Restore save", "Back"};
+        int pick = menu("Games & saves", NULL, opts, 4, 0, false);
+        return pick == 0 ? 8 : pick == 1 ? 4 : pick == 2 ? 5 : 0;
+    }
     if (act == 7) {
-        const char *opts[] = {"Play with GX profile", "Open USB Loader GX", "Back"};
+        if (strcmp(item->platform, "wii"))
+            return 7;
+        const char *opts[] = {"Play with GX profile", "Use Wiimmfi for this game",
+                              "Use GX default server", "Open USB Loader GX", "Back"};
         char title[100];
         gx_profile(item->id, title, sizeof title);
-        int selected = menu(title, NULL, opts, 3, 0, false);
-        return selected == 0 ? 6 : selected == 1 ? 7 : 0;
+        int selected = menu(title, NULL, opts, 5, 0, false);
+        if (selected == 1 || selected == 2) {
+            const char *confirm[] = {"Cancel", "Save this game's GX profile"};
+            if (menu(selected == 1 ? "Use Wiimmfi for this game?" : "Use the global GX setting?",
+                     NULL, confirm, 2, 0, false) != 1)
+                return 0;
+            if (!gx_set_server(item->id, selected == 1 ? 2 : -1)) {
+                ui_message("Could not save GX settings.
+Check your GX installation and SD/USB.");
+                ui_wait_button();
+                return 0;
+            }
+            gx_profile(item->id, title, sizeof title);
+            const char *next[] = {"Play now", "Back"};
+            return menu(title, NULL, next, 2, 0, false) == 0 ? 6 : 0;
+        }
+        return selected == 0 ? 6 : selected == 3 ? 7 : 0;
     }
     if (act == 1)
         artwork_reset(item->id);
@@ -825,6 +876,8 @@ bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev)
             hover = 4;
         if (hit(264, 346, 306, 48))
             hover = 5;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing() && hover < 0)
@@ -900,7 +953,8 @@ static void online_cover(const ws_homebrew_t *g, const char *server, float x, fl
         picture(tex, x - w / 2, y, w, h, WHITE);
     else {
         box(x - w * .43f, y + 7, w * .86f, h - 14, 6, 0xcde6f8ff);
-        center(x, y + h * .32f, 17, BLUE, strcmp(g->platform, "gamecube") ? "Wii" : "GameCube", w * .8f);
+        center(x, y + h * .32f, 17, BLUE, strcmp(g->platform, "gamecube") ? "Wii" : "GameCube",
+               w * .8f);
         center(x, y + h * .55f, 13, INK, g->display_name, w * .76f);
     }
 }
@@ -931,6 +985,8 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         for (int i = 0; i < count; i++)
             if (hit(42 + i % 5 * 112, GRID_Y - 4 + i / 5 * ROW_STEP, 106, TILE_H + 8))
                 hover = i;
+        if (hover >= 0 && hover != sel)
+            ui_sound(SOUND_FOCUS);
         if (hover >= 0)
             sel = hover;
         if (b == BTN_A && pointing() && hover < 0 && hit(30, BAR_Y - 2, 160, 30))
@@ -972,9 +1028,8 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
         }
         for (int i = 0; i < count; i++) {
             float lift = sel == i ? ease(ticks - change) : 0;
-            float x = 95 + i % 5 * 112,
-                  y = GRID_Y + i / 5 * ROW_STEP - 4 * lift
-                      + 5 * (1 - ease((int)(ticks - start) - i));
+            float x = 95 + i % 5 * 112, y = GRID_Y + i / 5 * ROW_STEP - 4 * lift +
+                                            5 * (1 - ease((int)(ticks - start) - i));
             float h = TILE_H + 8 * lift, w = 94 + 6 * lift;
             panel(x - w / 2, y, w, h, 11, i == sel);
             online_cover(&rows->apps[i], server, x, y - 2, h + 4);
@@ -1065,4 +1120,12 @@ bool ui_space(const ws_storage_t *dev, uint64_t total, uint64_t need, uint64_t m
         badge(471, 439, "A", fits ? "Install" : "Back");
         present();
     }
+}
+
+bool confirm_remove_copy(const ws_installed_t *item)
+{
+    char label[96];
+    snprintf(label, sizeof label, "Remove game only (%.1f MiB)", item->size_bytes / 1048576.);
+    const char *opts[] = {"Keep local copy", label};
+    return menu("Game verified on computer. Saves stay here.", NULL, opts, 2, 0, true) == 1;
 }
