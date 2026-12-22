@@ -18,6 +18,7 @@
 #include "saves.h"
 #include "artwork.h"
 #include "play.h"
+#include "disc.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -356,6 +357,16 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 
         if (count > 1)
             qsort(items, count, sizeof *items, largest_first);
+        ws_installed_t disc;
+        if (disc_probe(&disc)) {
+            ws_installed_t *grown = realloc(items, (count + 1) * sizeof *items);
+            if (grown) {
+                items = grown;
+                memmove(items + 1, items, count * sizeof *items);
+                items[0] = disc;
+                count++;
+            }
+        }
         int idx = ui_installed_list(items, count, sel, dev);
         if (idx < 0) {
             free(items);
@@ -365,6 +376,15 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         ws_installed_t cur = items[idx];
         free(items);
 
+        if (disc_item(&cur)) {
+            int pick = ui_disc_detail(&cur);
+            if (pick) {
+                ui_message("Starting %s...", cur.name);
+                ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
+                ui_wait_button();
+            }
+            continue;
+        }
         int act = ui_installed_detail(&cur, cfg->desktop);
         if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
             ui_message("This action requires a server connection.");

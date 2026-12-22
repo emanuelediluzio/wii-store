@@ -3,9 +3,12 @@
 <h1 align="center">Wii Store</h1>
 <p align="center">Browse Wii and GameCube games from your Wii, or bring your own collection.</p>
 
-Open **Roms Games Shop** on the Wii to search by title, browse covers and choose what to install on a FAT32 SD card or USB drive. You can also download to a folder on your computer. For games you already have, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii.
+There are two ways to use it.
 
-**What you need today** — Keep the desktop app running for catalog access and transfers. Installed games remain available offline. Disc images use a compatible loader for playback. Only download content you have permission to use.
+1. **Just the app.** Install Wii Store on the Wii, open **Roms Games Shop** and install straight to a FAT32 SD card or USB drive. No copying files by hand, no extra loaders to set up for browsing. From the same app you can play, chat with friends and send game invitations.
+2. **Your computer as a server.** For games that are not in the shop, or that you already keep on your computer, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii. The computer can also play them in Dolphin.
+
+**What you need today** — Keep the desktop app running for catalog access, transfers and the Friends room. Installed games remain available offline. Wii disc images boot through USB Loader GX and GameCube games through Nintendont. Wii Store is a client: it does not host any game, and you are responsible for only downloading and playing content you own or have permission to use.
 
 ## Downloads
 
@@ -119,6 +122,38 @@ For disc games on a console, install [USB Loader GX](https://github.com/wiidev/u
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
+### Discs in the drive
+
+**My games** on the Wii also lists the disc in the drive, with a disc icon and its game ID. A GameCube disc starts in Nintendont (`apps/nintendont/boot.dol` on SD or USB) without visiting another menu. A Wii disc offers **Play disc (Wii Menu)**, which returns to the System Menu so the Disc Channel boots it, and **Online & USB Loader GX**, which opens GX for its disc launcher and Wiimmfi patching. Installed GameCube games also boot directly in Nintendont with memory card emulation and the USB flag set when the game lives on USB. Disc detection and the Nintendont hand-off are untested on hardware: Dolphin cannot run Nintendont, so Wii Store shows a notice there instead.
+
+## Play on your computer
+
+**My games** on the desktop indexes the shared folders and shows the same 3D covers. Choose **Choose Dolphin…** once, then **Play in Dolphin** on any title, or **Open game…** for a file outside the library. The **Music** row plays the Wii Store loop, any MP3 or WAV you pick, or nothing.
+
+![Desktop library with Play in Dolphin buttons](assets/screenshots/desktop-my-games.jpg)
+
+## Friends and chat
+
+The computer that shares the library also hosts a small Friends room. On the desktop open **Friends**, choose a nickname (unique in the room), a short bio and an avatar, then **Copy room invitation** and send it to friends; the invitation only opens the room and never grants access to the library. On the Wii press **1** on the home screen to open Friends: **A** writes with the Wii keyboard, **+** sends a game invitation such as `MARIO KART 1234-5678-9000`, **2** edits your profile. Members, online state, favorites and the last 40 messages are shared between Wii and desktop. Voice messages are not supported. To share a friend code during a game, press HOME, return to Wii Store, post the code and go back to the game.
+
+| Desktop | Wii (Dolphin) |
+| --- | --- |
+| ![Friends room on the Mac with a game invitation](assets/screenshots/desktop-friends.jpg) | ![Room chat on the Wii](assets/screenshots/wii-chat.jpg) |
+| | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
+
+Tested in Dolphin 2609b with the Mac app: a message and an invitation sent from the desktop appeared on the Wii, and a reply typed with the Wii keyboard appeared on the desktop.
+
+## Use your computer from another network
+
+The Wii talks to the computer over plain HTTP on port 8090, so never forward that port to the internet. The simplest safe option is [Tailscale](https://tailscale.com/):
+
+1. Install Tailscale on the computer with your games and sign in.
+2. On the Wii's network, keep a device running Tailscale as a [subnet router](https://tailscale.com/kb/1019/subnets) (a Raspberry Pi, an old PC or a NAS), and approve the route in the Tailscale admin console. The Wii cannot run Tailscale itself.
+3. Enable the route on the computer with the games, then replace the LAN address in `apps/wii-store/config.ini` on the Wii with that computer's Tailscale address and keep the key, for example `server = http://100.101.102.103:8090/<your key>`.
+4. Friends on other networks join the room the same way, by pasting your Tailscale invitation in the desktop app.
+
+If both are on the same home network, nothing of this is needed: the LAN address works directly.
+
 ## 3D covers
 
 Pause on a game to see its 3D box art beside the list or open the game details. The desktop app requests that game ID from [GameTDB](https://www.gametdb.com/) over HTTPS and caches the PNG. The Wii can still browse and install local games when artwork is unavailable.
@@ -190,3 +225,8 @@ Replace the example address with the server's IP. Use `server = http://192.168.1
 The Wii UI uses a prebuilt [Nunito font atlas](wii/assets/Nunito-OFL.txt). To regenerate it, run `python3 tools/font.py /path/to/Nunito.ttf` from `wii/` with freetype-py and the variable font installed.
 
 Use your own backups. This repository includes no games or saves. [MIT license](LICENSE).
+
+## Legal
+
+Wii Store is an unofficial project and is not affiliated with or endorsed by Nintendo. Wii, GameCube and related names are trademarks of their owners. The app does not host, sell or distribute games; third-party catalogs are reached directly by your devices and remain the responsibility of their operators. Indexing or linking does not make a download lawful: only download and play games you own or are otherwise allowed to use, and follow the law of your country.
+

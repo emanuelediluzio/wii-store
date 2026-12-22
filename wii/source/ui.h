@@ -63,4 +63,5 @@ bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev);
 void ui_splash(const char *status, int start, int end);
 bool confirm_remove_copy(const ws_installed_t *item);
 
+int ui_disc_detail(const ws_installed_t *item); /* 1 play, 2 GX, 0 back */
 #endif

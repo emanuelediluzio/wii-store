@@ -5,6 +5,7 @@
 #include "play.h"
 #include "artwork.h"
 #include "paint.h"
+#include "disc.h"
 #include <gccore.h>
 #include <math.h>
 #include <ogc/lwp_watchdog.h>
@@ -711,10 +712,16 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
                 if (tex)
                     picture(tex, 52, y - 19, 61, 83, WHITE);
                 label(122, y + 11, 18, INK, hb->apps[i].display_name, 309);
+            } else if (disc_item(&items[i])) {
+                box(56, y + 8, 30, 30, 15, AQUA);
+                box(67, y + 19, 8, 8, 4, WHITE);
+                label(96, y + 11, 19, INK, items[i].name, 337);
             } else
                 label(61, y + 11, 19, INK, items[i].name, 372);
             char size[48];
-            if (!hb)
+            if (!hb && disc_item(&items[i]))
+                snprintf(size, sizeof size, "In drive");
+            else if (!hb)
                 snprintf(size, sizeof size, "%.1f MiB", items[i].size_bytes / 1048576.);
             center(508, y + 13, 15, BLUE, hb ? hb->apps[i].category : size, 132);
         }
@@ -1248,4 +1255,15 @@ void ui_friends(const ws_config_t *cfg,const ws_storage_t *dev)
         http_response_free(&res);
         if(leave)return;
     }
+}
+
+int ui_disc_detail(const ws_installed_t *item)
+{
+    bool wii = !strcmp(item->platform, "discwii");
+    const char *wii_opts[] = {"Play disc (Wii Menu)", "Online & USB Loader GX", "Back"};
+    const char *gc_opts[] = {"Play disc with Nintendont", "Back"};
+    int k = menu(item->name, NULL, wii ? wii_opts : gc_opts, wii ? 3 : 2, 0, true);
+    if (k == 0)
+        return 1;
+    return wii && k == 1 ? 2 : 0;
 }
