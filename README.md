@@ -145,10 +145,12 @@ The computer that shares the library also hosts a small Friends room. Everyone t
 
 | Desktop | Wii (Dolphin) |
 | --- | --- |
-| ![Friends room on the Mac with a game invitation](assets/screenshots/desktop-friends.jpg) | ![Room chat on the Wii](assets/screenshots/wii-chat.jpg) |
-| | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
+| ![Room chat on the Mac with a game invitation](assets/screenshots/desktop-friends.jpg) | ![Room chat on the Wii](assets/screenshots/wii-chat.jpg) |
+| ![Private chat on the Mac](assets/screenshots/desktop-dm.jpg) | ![Private chat on the Wii](assets/screenshots/wii-dm.jpg) |
+| ![Profile with pixel avatars on the Mac](assets/screenshots/desktop-profile.jpg) | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
+| | ![Choosing a picture on the Wii](assets/screenshots/wii-avatar.jpg) |
 
-Tested in Dolphin 2609b with the Mac app: a message and an invitation sent from the desktop appeared on the Wii, and a reply typed with the Wii keyboard appeared on the desktop.
+Tested in Dolphin 2609b with the Mac app hosting the room and three simulated friends: the Wii joined with a nickname typed on the Wii keyboard, read the Room and an invitation, opened a private chat, received a private message and answered it, and changed its picture; the desktop showed the same Room, private threads, unread counts and avatars. A third member never received the private messages.
 
 ## Use your computer from another network
 
