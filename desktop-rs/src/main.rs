@@ -2,6 +2,7 @@
 mod browse;
 mod catalog;
 mod covers;
+mod incoming;
 mod library;
 mod preview;
 mod server;
@@ -19,6 +20,7 @@ use std::{
 struct App {
     preview: preview::Preview,
     online: bool,
+    receive: bool,
     home: PathBuf,
     roots: Vec<PathBuf>,
     ip: IpAddr,
@@ -40,6 +42,7 @@ impl App {
         Self {
             preview: Default::default(),
             online: false,
+            receive: false,
             home,
             roots,
             key,
@@ -55,8 +58,20 @@ impl App {
             serde_json::to_vec(&self.roots)?,
         )?;
         fs::write(self.home.join("key"), &self.key)?;
-        let games = library::scan(&self.roots);
+        let mut shared = self.roots.clone();
+        let inbox = if self.receive {
+            let path = self.home.join("From Wii");
+            fs::create_dir_all(&path)?;
+            if !shared.contains(&path) {
+                shared.push(path.clone());
+            }
+            Some(path)
+        } else {
+            None
+        };
+        let games = library::scan(&shared);
         let session = Session {
+            inbox,
             online: catalog::Online::new(self.online),
             covers: covers::Covers::new(self.home.join("covers-3d")),
             games: Mutex::new(games),
@@ -156,6 +171,9 @@ impl App {
                         self.status = "Private address copied.".into();
                     }
                 });
+                if let Some(dir) = &session.inbox {
+                    ui.colored_label(MUTED, format!("Game backups · {}", dir.display()));
+                }
                 ui.collapsing("Show private address", |ui| {
                     ui.monospace(self.url());
                 });
@@ -355,6 +373,13 @@ impl App {
                 });
             });
         });
+        ui.checkbox(
+            &mut self.receive,
+            "Allow game backups from Wii and share the From Wii folder",
+        );
+        if self.receive {
+            ui.colored_label(MUTED, self.home.join("From Wii").display().to_string());
+        }
         ui.add_space(8.);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -368,10 +393,10 @@ impl App {
             });
             if ui
                 .add_enabled(
-                    self.online || !self.roots.is_empty(),
+                    self.online || self.receive || !self.roots.is_empty(),
                     button("Start sharing", 222., true),
                 )
-                .on_disabled_hover_text("Choose a folder or enable the shop first.")
+                .on_disabled_hover_text("Choose a folder, allow backups or enable the shop first.")
                 .clicked()
             {
                 self.status = self

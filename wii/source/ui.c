@@ -812,8 +812,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
                      NULL, confirm, 2, 0, false) != 1)
                 return 0;
             if (!gx_set_server(item->id, selected == 1 ? 2 : -1)) {
-                ui_message("Could not save GX settings.
-Check your GX installation and SD/USB.");
+                ui_message("Could not save GX settings.\nCheck your GX installation and SD/USB.");
                 ui_wait_button();
                 return 0;
             }

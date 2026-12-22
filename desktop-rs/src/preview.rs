@@ -128,6 +128,7 @@ impl Preview {
     }
     fn start(&mut self, home: &Path, dir: PathBuf, card: Card) {
         let s = Arc::new(Session {
+            inbox: None,
             online: catalog::Online::new(true),
             covers: covers::Covers::new(home.join("covers-3d")),
             games: Mutex::default(),

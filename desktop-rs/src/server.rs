@@ -11,6 +11,7 @@ use std::{
 use tiny_http::{Header, Request, Response, Server};
 
 pub struct Session {
+    pub inbox: Option<PathBuf>,
     pub online: crate::catalog::Online,
     pub covers: crate::covers::Covers,
     pub games: Mutex<Library>,
@@ -154,7 +155,51 @@ impl Session {
             }
             return self.covers.serve(req, id, ext, query == "refresh=1");
         }
-        let Some(id) = route.get(1 + usize::from(route.first() == Some(&"saves"))) else {
+        if let ["incoming", platform, id, parts] = route {
+            return crate::incoming::handle(self, req, platform, id, parts);
+        }
+        if let ["saves", platform, id] = route {
+            if !crate::incoming::valid_id(id) || !matches!(*platform, "wii" | "gamecube") {
+                return req.respond(Response::empty(404));
+            }
+            let folder = self.saves.join(platform).join(id);
+            return match method.as_str() {
+                "POST" => {
+                    let Some(n @ 1..=67108864) = req.body_length() else {
+                        return req.respond(Response::empty(413));
+                    };
+                    fs::create_dir_all(&folder)?;
+                    let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
+                    if io::copy(&mut req.as_reader().take(n as u64), &mut tmp)? != n as u64 {
+                        return req.respond(Response::empty(400));
+                    }
+                    tmp.as_file().sync_all()?;
+                    let stamp = SystemTime::now()
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos();
+                    tmp.persist_noclobber(folder.join(format!("{stamp:030}.save")))?;
+                    *self.event.lock().unwrap() = format!("Saved a new backup for {id}");
+                    req.respond(Response::empty(201))
+                }
+                "GET" => {
+                    let file = fs::read_dir(folder)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|s| s == "save") && !p.is_symlink())
+                        .max();
+                    if let Some(p) = file {
+                        let n = p.metadata()?.len();
+                        return stream(req, &p, 0, n);
+                    }
+                    req.respond(Response::empty(404))
+                }
+                _ => req.respond(Response::empty(405)),
+            };
+        }
+        let Some(id) = route.get(1) else {
             return req.respond(Response::empty(404));
         };
         let Some(game) = self.games.lock().unwrap().games.get(*id).cloned() else {
@@ -191,46 +236,6 @@ impl Session {
                     return stream(req, &part.path, part.start, part.size);
                 }
                 req.respond(Response::empty(404))
-            }
-            (_, ["saves", platform, _]) if game.platform == *platform => {
-                let folder = self.saves.join(platform).join(id);
-                match method.as_str() {
-                    "POST" => {
-                        let Some(n @ 1..=67108864) = req.body_length() else {
-                            return req.respond(Response::empty(413));
-                        };
-                        fs::create_dir_all(&folder)?;
-                        let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
-                        if io::copy(&mut req.as_reader().take(n as u64), &mut tmp)? != n as u64 {
-                            return req.respond(Response::empty(400));
-                        }
-                        tmp.as_file().sync_all()?;
-                        let stamp = SystemTime::now()
-                            .duration_since(SystemTime::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_nanos();
-                        tmp.persist_noclobber(folder.join(format!("{stamp:030}.save")))?;
-                        *self.event.lock().unwrap() = format!("Saved a new backup for {id}");
-                        req.respond(Response::empty(201))
-                    }
-                    "GET" => {
-                        let file = fs::read_dir(folder)
-                            .into_iter()
-                            .flatten()
-                            .flatten()
-                            .map(|e| e.path())
-                            .filter(|p| {
-                                p.extension().is_some_and(|s| s == "save") && !p.is_symlink()
-                            })
-                            .max();
-                        if let Some(p) = file {
-                            let n = p.metadata()?.len();
-                            return stream(req, &p, 0, n);
-                        }
-                        req.respond(Response::empty(404))
-                    }
-                    _ => req.respond(Response::empty(405)),
-                }
             }
             _ => req.respond(Response::empty(404)),
         }

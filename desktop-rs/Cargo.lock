@@ -3751,6 +3751,7 @@ dependencies = [
 name = "wii-store-pc"
 version = "0.4.1"
 dependencies = [
+ "crc32fast",
  "csv",
  "dirs",
  "eframe",

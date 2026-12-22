@@ -52,6 +52,7 @@ fn library_range_and_versioned_saves() {
         .save(tmp.path().join("ABCE01.png"))
         .unwrap();
     let session = Arc::new(Session {
+        inbox: Some(tmp.path().to_owned()),
         online: Default::default(),
         covers: covers::Covers::new(tmp.path().into()),
         games: Mutex::new(library::scan(&[tmp.path().into()])),
@@ -137,4 +138,23 @@ fn library_range_and_versioned_saves() {
             .count(),
         2
     );
+
+    let mut gc = image(true);
+    gc[..6].copy_from_slice(b"GZZE99");
+    let path = format!("test/api/v1/incoming/gamecube/GZZE99/{}", gc.len());
+    let mut data = gc.clone();
+    data.extend(crc32fast::hash(&gc).to_be_bytes());
+    data[50] ^= 1;
+    request("POST", &path, "", &data, 422);
+    assert!(!tmp.path().join("GZZE99").exists());
+    data[50] ^= 1;
+    request("POST", &path, "", &data, 201);
+    assert_eq!(fs::read(tmp.path().join("GZZE99/game.iso")).unwrap(), gc);
+    request("GET", &path, "", &[], 409);
+    assert_eq!(
+        request("GET", "test/api/v1/files/GZZE99/game.iso", "", &[], 200),
+        gc
+    );
+    session.games.lock().unwrap().games.clear();
+    assert_eq!(request("GET", save, "", &[], 200), b"new\0data");
 }
