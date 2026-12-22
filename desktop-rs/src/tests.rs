@@ -84,6 +84,35 @@ fn library_range_and_versioned_saves() {
         assert!(!head.to_lowercase().contains("chunked"));
         response[end + 4..].to_vec()
     };
+    let chat = format!("{}/api/v1/friends", friends::key());
+    let a = uuid::Uuid::new_v4().simple();
+    let b = uuid::Uuid::new_v4().simple();
+    request(
+        "GET",
+        &format!("{}/api/v1/games", friends::key()),
+        "",
+        &[],
+        404,
+    );
+    request(
+        "POST",
+        "test/api/v1/friends",
+        "",
+        format!("{a}|Console|Star||say|HELLO").as_bytes(),
+        200,
+    );
+    let talk = request(
+        "POST",
+        &chat,
+        "",
+        format!("{b}|Computer|Wave|Ready|invite|Wii 123").as_bytes(),
+        200,
+    );
+    let transcript = String::from_utf8(talk).unwrap();
+    assert!(
+        transcript.contains("M|Console|say|HELLO")
+            && transcript.contains("M|Computer|invite|Wii 123")
+    );
     request("GET", "test/api/v1/online?page=1", "", &[], 403);
     request("POST", "wrong/api/v1/online/token", "", &[], 404);
     request("GET", "wrong/api/v1/games", "", &[], 404);

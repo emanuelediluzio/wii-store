@@ -18,12 +18,12 @@ const WHITE: Color32 = Color32::WHITE;
 type Task = (Arc<Session>, mpsc::Receiver<String>);
 #[derive(Default)]
 pub struct Preview {
-    tab: usize,
+    pub(crate) tab: usize,
     filters: Filters,
     page: usize,
     selected: Option<Card>,
     textures: HashMap<String, egui::TextureHandle>,
-    destination: Option<PathBuf>,
+    pub(crate) destination: Option<PathBuf>,
     task: Option<Task>,
     message: String,
 }

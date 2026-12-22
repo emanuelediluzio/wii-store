@@ -45,6 +45,9 @@ impl Session {
         let ["", key, "api", "v1", route @ ..] = pieces.as_slice() else {
             return req.respond(Response::empty(404));
         };
+        if route == ["friends"] && (*key == crate::friends::key() || *key == self.key) {
+            return crate::friends::serve(req);
+        }
         if *key != self.key {
             return req.respond(Response::empty(404));
         }

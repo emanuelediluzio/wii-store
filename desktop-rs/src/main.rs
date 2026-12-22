@@ -2,8 +2,10 @@
 mod browse;
 mod catalog;
 mod covers;
+mod friends;
 mod incoming;
 mod library;
+mod player;
 mod preview;
 mod server;
 mod shop;
@@ -18,6 +20,8 @@ use std::{
 };
 
 struct App {
+    player: player::Player,
+    chat: friends::Chat,
     preview: preview::Preview,
     online: bool,
     receive: bool,
@@ -41,6 +45,8 @@ impl App {
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
         Self {
             preview: Default::default(),
+            player: player::Player::new(&home),
+            chat: friends::Chat::new(&home),
             online: false,
             receive: false,
             home,
@@ -97,6 +103,25 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::symmetric(28, 14))
                     .show(ui, |ui| {
                         self.preview.transfer(ui);
+                        if self.preview.tab == 4 {
+                            crate::theme::panel().show(ui, |ui| {
+                                self.chat.show(
+                                    ui,
+                                    &self.home,
+                                    self.active.as_ref().map(|_| self.ip),
+                                );
+                            });
+                            return;
+                        }
+                        if self.preview.tab == 3 {
+                            self.player.show(
+                                ui,
+                                &self.home,
+                                &self.roots,
+                                self.preview.destination.as_ref(),
+                            );
+                            return;
+                        }
                         if self.preview.store(ui, &self.home, &self.roots) {
                             return;
                         }
@@ -162,8 +187,15 @@ impl App {
                             .set_file_name("config.ini")
                             .save_file()
                         {
-                            self.status = fs::write(path, format!("server = {}\n", self.url()))
-                                .map_or_else(|e| e.to_string(), |_| "Configuration saved.".into());
+                            self.status = fs::write(
+                                path,
+                                format!(
+                                    "server = {}\nchat_id = {}\n",
+                                    self.url(),
+                                    uuid::Uuid::new_v4().simple()
+                                ),
+                            )
+                            .map_or_else(|e| e.to_string(), |_| "Configuration saved.".into());
                         }
                     }
                     if ui.add(button("Copy address", 148., false)).clicked() {

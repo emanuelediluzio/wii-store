@@ -75,7 +75,7 @@ impl Covers {
     }
 }
 
-fn fetch(path: &Path, id: &str) -> Option<Vec<u8>> {
+pub(crate) fn fetch(path: &Path, id: &str) -> Option<Vec<u8>> {
     let dir = path.parent()?;
     fs::create_dir_all(dir).ok()?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
