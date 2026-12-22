@@ -12,17 +12,17 @@ There are two ways to use it.
 
 ## Downloads
 
-Install [Wii Store v0.4.2](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
+Install [Wii Store v0.5.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
-| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
@@ -125,6 +125,13 @@ For disc games on a console, install [USB Loader GX](https://github.com/wiidev/u
 ### Discs in the drive
 
 **My games** on the Wii also lists the disc in the drive, with a disc icon and its game ID. A GameCube disc starts in Nintendont (`apps/nintendont/boot.dol` on SD or USB) without visiting another menu. A Wii disc offers **Play disc (Wii Menu)**, which returns to the System Menu so the Disc Channel boots it, and **Online & USB Loader GX**, which opens GX for its disc launcher and Wiimmfi patching. Installed GameCube games also boot directly in Nintendont with memory card emulation and the USB flag set when the game lives on USB. Disc detection and the Nintendont hand-off are untested on hardware: Dolphin cannot run Nintendont, so Wii Store shows a notice there instead.
+
+| GameCube disc in My games | Wii disc options |
+| --- | --- |
+| ![GameCube disc listed first in My games](assets/screenshots/wii-disc-gamecube.jpg) | ![Wii disc launch options](assets/screenshots/wii-disc-menu.jpg) |
+
+
+Tested in Dolphin 2609b with a synthetic GameCube image and a Wii image set as the inserted disc: both were detected with their game IDs, and with no disc the list shows only installed items. 
 
 ## Play on your computer
 
