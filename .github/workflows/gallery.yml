@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest,ubuntu-22.04]
+        os: [ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,6 +47,8 @@ jobs:
           GALLIUM_DRIVER=llvmpipe EFRAME_SCREENSHOT_TO=windows.png timeout 45 target/release/wii-store-pc.exe
       - if: runner.os == 'Linux'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libxkbcommon-x11-0 libgl1-mesa-dri
           EFRAME_SCREENSHOT_TO=linux.png timeout 45 xvfb-run -a target/release/wii-store-pc
       - uses: actions/upload-artifact@v4
         with:
