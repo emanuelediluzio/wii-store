@@ -634,7 +634,8 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
             edit[n] = keys[sel];
             edit[n + 1] = 0;
         }
-        background("Search", NULL);
+        bool search = strstr(prompt, "earch") || strstr(prompt, "itle") || strstr(prompt, "ilter");
+        background(search ? "Search" : "Keyboard", NULL);
         box(43, 83, 554, 47, 19, WHITE);
         const char *tail = edit;
         while (text_width(tail, 20) > 493)
@@ -645,7 +646,7 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
         for (int i = 0; i < 50; i++) {
             int x = 43 + i % 10 * 56, y = 136 + i / 10 * 54;
             char ch[2] = {i < 46 ? keys[i] : 0, 0};
-            const char *cmd[] = {"Space", "Del", "Clear", "Find"};
+            const char *cmd[] = {"Space", "Del", "Clear", search ? "Find" : "OK"};
             panel(x, y, 49, 46, 10, i == sel);
             center(x + 24, y + 12, i < 46 ? 20 : 14, i == 49 ? BLUE : INK,
                    i < 46 ? ch : cmd[i - 46], 47);
@@ -654,7 +655,7 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
         badge(26, 439, "H", "Cancel");
         badge(176, 439, "B", "Delete");
         badge(329, 439, "-", "Clear");
-        badge(475, 439, "+", "Search");
+        badge(475, 439, "+", search ? "Search" : "Done");
         present();
     }
 }
