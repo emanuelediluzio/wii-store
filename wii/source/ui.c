@@ -349,7 +349,7 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
             box(135, 151, 9, 9, 4, AQUA);
             box(146, 141, 9, 9, 4, BLUE);
             label(191, 107, 33, WHITE, labels[0], 380);
-            label(193, 153, 18, WHITE, "Find and download Wii games", 372);
+            label(193, 153, 18, WHITE, "Download Wii and GameCube games", 372);
             for (int i = 1; i < 4; i++) {
                 int y = 151 + i * 62;
                 panel(47, y, 546, 55, 18, i == sel);
