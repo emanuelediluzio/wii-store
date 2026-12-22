@@ -2,7 +2,7 @@
 
 This experimental, unsigned standalone channel embeds a specific build of Wii Store. Rebuild and reinstall the WAD to update it. Keep the SD configuration in `apps/wii-store/config.ini`. Use a separate Dolphin user directory with your own Wii Menu and IOS58. Back up the directory first and check that title ID `0001000157535451` (WSTQ) is unused. Never install this test WAD on a physical Wii. For normal installations, use the Homebrew Channel ZIP.
 
-## Build
+## Build from source
 
 Use Python 3.11 or newer, a C compiler, pkg-config, libpng, librsvg (rsvg-convert), and an isolated Python 2.7 interpreter for Alameda. Build the Wii executable as described in the [main guide](../README.md). Run from the repository root with PYTHON2 set to the interpreter's absolute path.
 

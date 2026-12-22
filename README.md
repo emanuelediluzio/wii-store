@@ -1,49 +1,51 @@
 <p align="center"><img src="assets/logo.svg" width="104" alt="Wii Store"></p>
 
 <h1 align="center">Wii Store</h1>
-<p align="center">Keep your collection on your computer. Choose what to install from your Wii.</p>
+<p align="center">Browse Wii and GameCube games from your Wii, or bring your own collection.</p>
 
-Wii Store connects a homebrew Wii to a Rust desktop app on Windows, macOS or Linux. Choose the folders your Wii can browse in the native desktop folder picker. Open those folders and select games on your console. The computer prepares the files and the Wii writes them directly to a FAT32 USB drive or SD card. You can also send supported saves back to the computer before making room for another game.
+Open **Roms Games Shop** on the Wii to search by title, browse covers and choose what to install on a FAT32 SD card or USB drive. You can also download to a folder on your computer. For games you already have, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii.
+
+**What you need today** — Keep the desktop app running for catalog access and transfers. Installed games remain available offline. Disc images use a compatible loader for playback. Only download content you have permission to use.
 
 ## Downloads
 
-Install [Wii Store v0.4.1](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.1) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
+Install [Wii Store v0.4.2](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.1/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.1/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.1/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.1/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.1/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.1) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.2/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.2) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
 ## From your computer to your Wii
 
-**Development preview.** The updated desktop screens, audio feedback, disc uploads, per-game server controls and [experimental Dolphin channel](channel/README.md) below describe the main branch. The downloads above are the earlier 0.4.1 release. Use matching desktop and Wii builds for the new features.
+### Desktop apps
 
-| Choose folders on macOS | Check the indexed games |
+| Windows x64 · Receive game backups | Linux x64 · Enable the catalog |
 | --- | --- |
-| ![Wii Store on macOS with the Games folder selected](assets/screenshots/mac-folders.jpg) | ![Library section of the desktop window showing six sample entries](assets/screenshots/mac-library.jpg) |
+| ![Windows with two sample folders and incoming backups enabled](assets/screenshots/windows.png) | ![Linux with the shop enabled and two shared folders](assets/screenshots/linux.png) |
+| **macOS · Choose folders** | **macOS · Check indexed games** |
+| ![Games folder selected on Mac](assets/screenshots/mac-folders.jpg) | ![Six sample games indexed on Mac](assets/screenshots/mac-library.jpg) |
+| **macOS · Browse the catalog** | **macOS · Explore homebrew** |
+| ![Wii covers and search filters on Mac](assets/screenshots/mac-shop.jpg) | ![Open Shop Channel apps on Mac](assets/screenshots/mac-homebrew.jpg) |
 
-<details>
-<summary>Inside the macOS disk image</summary>
-
-![The mounted DMG with Wii Store and the Applications shortcut](assets/screenshots/mac-installer.jpg)
-
-</details>
+The desktop screenshots use sample folders and a loopback address. Windows and Linux captures show the application content without window borders. On Linux, an X11 session needs the XKB Common X11 runtime (on Ubuntu, `libxkbcommon-x11-0`).
 
 ### On the Wii
 
-![Wii Store in Dolphin with ten box covers and the Wii Remote pointer](assets/screenshots/wii-games.jpg)
+![Wii Store in Dolphin with ten box covers](assets/screenshots/wii-games.jpg)
 
 | Choose SD or USB | Open your library |
 | --- | --- |
-| ![Storage selection with Wii Remote pointer](assets/screenshots/storage.jpg) | ![Game library and installed items](assets/screenshots/home.jpg) |
+| ![SD and USB storage selection](assets/screenshots/storage.jpg) | ![Game library and installed items](assets/screenshots/home.jpg) |
 | **Open a shared folder** | **Browse GameCube covers** |
-| ![GameCube and Wii folders](assets/screenshots/platforms.jpg) | ![GameCube games with green marks for installed entries](assets/screenshots/gamecube.jpg) |
+| ![GameCube and Wii folders](assets/screenshots/platforms.jpg) | ![GameCube games in the selected folder](assets/screenshots/gamecube.jpg) |
 | **Change pages** | **Check details before installing** |
 | ![Second page of the Wii library](assets/screenshots/page-two.jpg) | ![Selected game and install button](assets/screenshots/game-details.jpg) |
 
@@ -53,7 +55,7 @@ The console screenshots were captured in Dolphin 2609b with emulated controllers
 
 1. **Open the desktop app** using the package for your operating system. No Python installation is required.
 2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
-3. **Choose what to share.** Click **+ Add folders** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
+3. **Choose a source.** For the online catalog, turn on **Roms Games Shop** in **Shared folders**. For a local library, click **+ Add folders** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare storage.** Copy the Wii package’s `apps` folder to the root of your FAT32 SD card or USB drive. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/` or `usb:/apps/wii-store/`. A configured SD card takes priority. Wii Store mounts a single USB volume. Keep a copy of any existing configuration before replacing it.
 5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Shared folders**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
 
