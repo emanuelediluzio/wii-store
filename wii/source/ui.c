@@ -289,20 +289,14 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
     }
 }
 
-__asm__(".pushsection .rodata\n.balign 32\n.global store_logo\nstore_logo:\n.incbin "
-        "\"../assets/logo.rgb5a3\"\n.popsection");
-extern unsigned char store_logo[];
-
 void ui_splash(const char *status, int start, int end)
 {
-    GXTexObj logo;
-    texture(&logo, store_logo, 128, 128, GX_TF_RGB5A3);
     for (int t = start; t < end; t++) {
         background(NULL, NULL);
         box(0, 0, 640, 65, 0, 0xf2fbffff);
-        float size = 84 + 36 * ease(t);
+        float size = 70 + 30 * ease(t);
         float y = 159 - 3 * sinf(t * .10f);
-        picture(&logo, 320 - size / 2, y - size / 2, size, size, WHITE);
+        store_logo(320 - size / 2, y - size / 2, size);
         center(320, 232, 42, INK, "Wii Store", 400);
         center(320, 315, 18, MUTED, status, 500);
         for (int i = 0; i < 3; i++)

@@ -228,6 +228,14 @@ void folder_icon(float x, float y, float s)
     box(x + 8 * s, y + 24 * s, 29 * s, 3 * s, 2 * s, 0xffffffb0);
 }
 
+void store_logo(float x, float y, float size)
+{
+    float unit = size / 26.f;
+    for (int i = 0; i < 4; i++)
+        box(x + i % 2 * 14 * unit, y + i / 2 * 14 * unit, 12 * unit, 12 * unit,
+            4 * unit, i == 1 ? AQUA : BLUE);
+}
+
 void background(const char *title, const ws_storage_t *dev)
 {
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
@@ -247,8 +255,7 @@ void background(const char *title, const ws_storage_t *dev)
     }
     box(0, 0, 640, 63, 0, 0x4583b42c);
     box(0, 0, 640, 61, 0, WHITE);
-    for (int i = 0; i < 4; i++)
-        box(27 + i % 2 * 14, 21 + i / 2 * 14, 12, 12, 4, i == 1 ? AQUA : BLUE);
+    store_logo(27, 21, 26);
     label(62, 20, 24, INK, "Wii Store", 119);
     if (title && *title) {
         box(178, 24, 2, 20, 0, 0xd6e5f1ff);

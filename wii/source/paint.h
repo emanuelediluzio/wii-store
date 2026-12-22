@@ -27,3 +27,4 @@ void badge(float x, float y, const char *key, const char *text);
 void folder_icon(float x, float y, float scale);
 extern unsigned ticks;
 float text_width(const char *s, float size);
+void store_logo(float x, float y, float size);
