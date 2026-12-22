@@ -1,4 +1,6 @@
 #include "music.h"
+#include "http.h"
+#include "config.h"
 #include "ui.h"
 #include "play.h"
 #include "artwork.h"
@@ -232,7 +234,7 @@ static int choice(const ws_storage_t *dev, const ws_storage_t *drives)
             panel(cx - 122, y, 244, 198, 23, i == sel);
             icon(i + (drives ? 0 : 2), cx, y + 31);
             const char *name =
-                drives ? (i ? "USB drive" : "SD card") : (i ? "Manage installed" : "Game library");
+                drives ? (i ? "USB drive" : "SD card") : (i ? "My games" : "Game library");
             char sub[80];
             if (drives) {
                 if (drives[i].mounted)
@@ -319,7 +321,7 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
 {
     if (desktop) {
         const char *labels[] = {"Roms Games Shop", "Shared folders", "Open Shop Channel",
-                                "Manage installed"};
+                                "My games"};
         const int modes[] = {4, 0, 2, 3};
         int sel = 0;
         for (;;) {
@@ -342,8 +344,23 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
                 return -2;
             if (b == BTN_A && (!pointing() || hover >= 0))
                 return modes[sel];
-            if (b == BTN_2 || (b == BTN_A && hit(207, 421, 197, 59)))
-                music_toggle();
+            if (b == BTN_1 || (b == BTN_A && hit(134,421,152,59)))
+                return 6;
+            if (b == BTN_2 || (b == BTN_A && hit(286,421,164,59))) {
+                const char *choices[]={"Wii Store theme","Play menu.wav from drive","Music on / off","Effects on / off","Back"};
+                int choice=menu("Music and sound",dev,choices,5,0,false);
+                if (choice==0) music_file(NULL);
+                if (choice==1) {
+                    char path[96];
+                    snprintf(path,sizeof path,"%sapps/wii-store/menu.wav",dev->root);
+                    if (!music_file(path)) {
+                        ui_message("Use menu.wav (mono PCM, 16 kHz, 16 bit).\nMaximum 2 MiB.");
+                        ui_wait_button();
+                    }
+                }
+                if (choice==2) music_toggle();
+                if (choice==3) music_effects();
+            }
             background("Home", dev);
             panel(47, 83, 546, 119, 24, sel == 0);
             box(52, 88, 536, 109, 20, sel == 0 ? BLUE : 0x317bbaff);
@@ -370,12 +387,13 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
             }
             foot();
             badge(46, 439, "A", "Open");
-            badge(235, 439, "2", music_enabled() ? "Music on" : "Music off");
+            badge(151,439,"1","Friends");
+            badge(304,439,"2",music_enabled()?"Music":"Muted");
             badge(476, 439, "B", "Storage");
             present();
         }
     }
-    const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "Manage installed"};
+    const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "My games"};
     return menu("Choose a section", dev, modes, 4, 0, false);
 }
 
@@ -671,7 +689,7 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
             return sel;
         sel = move_grid(sel, count, b, 1, 6);
         top = sel / 6 * 6;
-        background(hb ? (*filter ? filter : "Homebrew") : "Installed", dev);
+        background(hb ? (*filter ? filter : "Homebrew") : "My games", dev);
         if (hb) {
             char info[112];
             snprintf(info, sizeof info, "%d apps   /   Left and Right: category", count);
@@ -1127,4 +1145,107 @@ bool confirm_remove_copy(const ws_installed_t *item)
     snprintf(label, sizeof label, "Remove game only (%.1f MiB)", item->size_bytes / 1048576.);
     const char *opts[] = {"Keep local copy", label};
     return menu("Game verified on computer. Saves stay here.", NULL, opts, 2, 0, true) == 1;
+}
+
+/* The room lives on the paired desktop. Never put the per-device ID on screen. */
+static void portrait(int x,int y,const char *pic)
+{
+    if(strlen(pic)==144 && strspn(pic,"0123456789abcdef")==144) {
+        for(int i=0;i<144;i++) {
+            unsigned v=pic[i]<='9'?pic[i]-'0':pic[i]-'a'+10;
+            box(x+i%12*3,y+i/12*3,3,3,0,(v*14<<24)|((40+v*13)<<16)|((90+v*10)<<8)|255);
+        }
+    } else {
+        char letter[2]={*pic,0};
+        box(x,y,36,36,18,BLUE); center(x+18,y+6,18,WHITE,letter,32);
+    }
+}
+void ui_friends(const ws_config_t *cfg,const ws_storage_t *dev)
+{
+    if(!cfg->chat_id[0]) {
+        ui_message("Save a new config.ini in the desktop app.\nUse a separate file for each Wii.");
+        ui_wait_button();return;
+    }
+    static char nick[17],bio[41];
+    static int avatar;
+    const char *icons[]={"Star","Cloud","Wave","Leaf","Moon","Sun"};
+    if(!nick[0] && !ui_input_text("Nickname (2-16 letters or digits)",nick,sizeof nick)) return;
+    char url[200],value[73]="",body[320];
+    snprintf(url,sizeof url,"%s/api/v1/friends",cfg->server);
+    const char *op="poll";
+    bool people=false;
+    int offset=0;
+    for(;;) {
+        snprintf(body,sizeof body,"%s|%s|%s|%s|%s|%s",cfg->chat_id,nick,icons[avatar],bio,op,value);
+        http_response_t res={0};
+        int rc=http_post(url,body,&res);
+        if(rc || res.status!=200 || !res.body || res.body_len>16384) {
+            bool invalid=res.status==409 || res.status==400;
+            ui_message("%s",invalid?"Nickname taken or invalid. Try another.":"Friends unavailable. Check your computer.");
+            if(invalid) nick[0]=0;
+            http_response_free(&res);ui_wait_button();return;
+        }
+        op="poll";value[0]=0;
+        char *rows[40][6]; int count=0;
+        char *save=NULL;
+        for(char *line=strtok_r(res.body,"\n",&save);line && count<40;line=strtok_r(NULL,"\n",&save)){
+            if(*line!=(people?'P':'M'))continue;
+            int n=0;
+            while(line && n<6){rows[count][n++]=line;char *sep=strchr(line,'|');if(!sep)break;*sep=0;line=sep+1;}
+            if(n==(people?6:4)) count++;
+        }
+        int last=count>5?count-5:0;
+        if(offset>last)offset=last;
+        int first=people?offset:last-offset;
+        unsigned start=ticks;
+        bool leave=false;
+        while(ticks-start<180) {
+            ws_button_t b=ui_poll_button();
+            if(b==BTN_HOME || b==BTN_B){leave=true;break;}
+            if(b==BTN_1 || (b==BTN_A && hit(129,420,145,60))){people=!people;offset=0;break;}
+            if(b==BTN_UP && first>0) first--;
+            if(b==BTN_DOWN && first<last) first++;
+            offset=people?first:last-first;
+            if(b==BTN_2 || (b==BTN_A && hit(274,420,145,60))){
+                const char *opts[]={"Nickname","About me","Avatar","Favorite by name","Send a smile :)","Back"};
+                int a=menu("My profile",dev,opts,6,0,false);
+                if(a==0)ui_input_text("Nickname",nick,sizeof nick);
+                if(a==1)ui_input_text("About me",bio,sizeof bio);
+                if(a==2){int pick=menu("Avatar",dev,icons,6,avatar,false);if(pick>=0)avatar=pick;}
+                if(a==3 && ui_input_text("Toggle favorite",value,17) && *value)op="star";
+                if(a==4){op="say";strcpy(value,":)");people=false;}
+                break;
+            }
+            bool invite=b==BTN_PLUS || (b==BTN_A && hit(419,420,134,60));
+            if(invite || (b==BTN_A && (!pointing() || hit(12,420,117,60)))){
+                if(ui_input_text(invite?"Game and friend code":"Write a message",value,sizeof value) && *value) {
+                    op=invite?"invite":"say";people=false;offset=0;
+                }
+                break;
+            }
+            if(b==BTN_A && hit(553,420,87,60)){leave=true;break;}
+            background(people?"Friends":"Room chat",dev);
+            label(46,66,16,BLUE,nick,180);
+            label(230,66,15,MUTED,people?"Up / Down to scroll":"Shared room  /  Up or Down to scroll",365);
+            if(!count)center(320,218,22,MUTED,"Say hello to your friends!",490);
+            for(int i=first;i<count && i<first+5;i++) {
+                int y=93+(i-first)*64;char **v=rows[i];
+                panel(42,y,556,58,14,false);
+                if(people){
+                    portrait(58,y+10,v[4]);label(108,y+6,18,INK,v[1],208);
+                    label(108,y+31,15,MUTED,v[5],460);
+                    label(335,y+6,16,BLUE,*v[3]=='1'?"Favorite":"",100);
+                    label(472,y+6,16,*v[2]=='1'?BLUE:MUTED,*v[2]=='1'?"Online":"Offline",111);
+                } else {
+                    label(58,y+4,16,BLUE,v[1],184);
+                    if(!strcmp(v[2],"invite")) label(292,y+4,16,BLUE,"Game invitation",236);
+                    label(58,y+28,17,INK,v[3],516);
+                }
+            }
+            foot();badge(26,439,"A","Write");badge(143,439,"1",people?"Chat":"Friends");
+            badge(281,439,"2","Profile");badge(422,439,"+","Invite");badge(550,439,"B","Exit");present();
+        }
+        http_response_free(&res);
+        if(leave)return;
+    }
 }

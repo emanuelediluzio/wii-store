@@ -466,7 +466,9 @@ int main(void)
                 goto out;
             if (mode == 5)
                 continue;
-            if (mode == 4)
+            if (mode == 6)
+                ui_friends(&cfg, dev);
+            else if (mode == 4)
                 run_online(&cfg, dev);
             else if (mode == 0)
                 run_games(&cfg, dev);

@@ -7,6 +7,7 @@
 
 typedef struct {
     bool desktop;
+    char chat_id[33];
     char server[128];   /* es. "http://192.168.1.10:8090" */
     char device[8];     /* "usb", "sd" oppure "" = chiedi */
 } ws_config_t;

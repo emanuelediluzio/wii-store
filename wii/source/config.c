@@ -29,6 +29,9 @@ int config_load(ws_config_t *cfg, const char *path)
         char *key = trim(s), *val = trim(eq + 1);
         if (!strcmp(key, "server"))
             snprintf(cfg->server, sizeof(cfg->server), "%s", val);
+        else if (!strcmp(key, "chat_id") && strlen(val)==32 &&
+                 strspn(val,"0123456789abcdefABCDEF")==32)
+            memcpy(cfg->chat_id,val,33);
         else if (!strcmp(key, "device"))
             snprintf(cfg->device, sizeof(cfg->device), "%s", val);
     }

@@ -4,6 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "catalog.h"
+#include "config.h"
+#include "storage.h"
+void ui_friends(const ws_config_t *,const ws_storage_t *);
 #include "homebrew.h"
 #include "storage.h"
 
