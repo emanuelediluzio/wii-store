@@ -1435,7 +1435,10 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                     line_t *l = shown[i];
                     int y = 93 + row * 64;
                     bool mine = !strcasecmp(l->from, nick);
-                    int w = 452;
+                    float tw = text_width(l->text, mine ? 18 : 17) + 40;
+                    if (!mine && tw < text_width(l->from, 14) + 40) tw = text_width(l->from, 14) + 40;
+                    if (l->invite && tw < text_width(l->from, 14) + 200) tw = text_width(l->from, 14) + 200;
+                    int w = tw < 110 ? 110 : tw > 452 ? 452 : (int)tw;
                     if (mine) {
                         box(598 - w, y, w, 56, 16, l->invite ? AQUA : BLUE);
                         if (l->invite) label(598 - w + 16, y + 4, 13, WHITE, "GAME INVITATION", 200);
@@ -1447,7 +1450,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                         portrait(42, y + 8, 40, icon);
                         panel(92, y, w, 56, 16, l->invite);
                         label(108, y + 4, 14, BLUE, l->from, 160);
-                        if (l->invite) label(280, y + 4, 13, AQUA, "GAME INVITATION", 200);
+                        if (l->invite) label(120 + text_width(l->from, 14), y + 5, 13, AQUA, "GAME INVITATION", 160);
                         label(108, y + 26, 17, INK, l->text, w - 32);
                     }
                 }
