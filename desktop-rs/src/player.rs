@@ -225,37 +225,50 @@ impl Player {
         let mut selected = None;
         let q = self.query.to_lowercase();
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for g in &self.games {
-                    if (self.platform > 0 && g.platform != ["", "wii", "gamecube"][self.platform])
-                        || !g.title.to_lowercase().contains(&q)
-                    {
-                        continue;
-                    }
-                    theme::panel().show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.set_width(158.);
-                            if let Some(img) = self.images.get(&g.id) {
-                                ui.add(
-                                    egui::Image::new(img).fit_to_exact_size(egui::vec2(132., 180.)),
-                                );
-                            } else {
-                                ui.allocate_ui(egui::vec2(132., 180.), |ui| {
-                                    ui.centered_and_justified(|ui| ui.heading(&g.id));
+            let visible: Vec<_> = self
+                .games
+                .iter()
+                .filter(|g| {
+                    (self.platform == 0 || g.platform == ["", "wii", "gamecube"][self.platform])
+                        && g.title.to_lowercase().contains(&q)
+                })
+                .collect();
+            let columns = (ui.available_width() / 199.).floor().max(1.) as usize;
+            for row in visible.chunks(columns) {
+                ui.horizontal(|ui| {
+                    for g in row {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(184., 278.),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| {
+                                theme::panel().inner_margin(12).show(ui, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.set_width(158.);
+                                        if let Some(img) = self.images.get(&g.id) {
+                                            ui.add(
+                                                egui::Image::new(img)
+                                                    .fit_to_exact_size(egui::vec2(132., 180.)),
+                                            );
+                                        } else {
+                                            ui.allocate_ui(egui::vec2(132., 180.), |ui| {
+                                                ui.centered_and_justified(|ui| ui.heading(&g.id));
+                                            });
+                                        }
+                                        ui.add(egui::Label::new(&g.title).truncate())
+                                            .on_hover_text(&g.title);
+                                        if ui
+                                            .add(theme::button("Play in Dolphin", 148., true))
+                                            .clicked()
+                                        {
+                                            selected = Some(g.source.clone())
+                                        }
+                                    });
                                 });
-                            }
-                            ui.add(egui::Label::new(&g.title).truncate())
-                                .on_hover_text(&g.title);
-                            if ui
-                                .add(theme::button("Play in Dolphin", 148., true))
-                                .clicked()
-                            {
-                                selected = Some(g.source.clone())
-                            }
-                        });
-                    });
-                }
-            });
+                            },
+                        );
+                    }
+                });
+            }
         });
         if let Some(p) = selected {
             self.start(&p)
