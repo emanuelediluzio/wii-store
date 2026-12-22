@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="48"><rect width="128" height="48" rx="8" fill="#ecfaff"/><g transform="translate(7 7) scale(.325)">  <g fill="#006bc8">
+    <rect width="48" height="48" rx="16"/>
+    <rect x="56" width="48" height="48" rx="16" fill="#00bcec"/>
+    <rect y="56" width="48" height="48" rx="16"/>
+    <rect x="56" y="56" width="48" height="48" rx="16"/>
+  </g>
+</g><text x="46" y="30" font-family="sans-serif" font-weight="bold" font-size="16" fill="#143458">Wii Store</text></svg>

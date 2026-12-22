@@ -1,5 +1,7 @@
 # Wii Menu Forwarder Channel
 
+The [experimental Wii Store channel](../channel/README.md) for Dolphin embeds its executable. This document describes a separate forwarder approach. Never install the experimental Dolphin WAD on a console.
+
 To show **wii-store** directly on the Wii System Menu (alongside normal Wii channels, without opening the Homebrew Channel first), install a **Forwarder Channel** (`.wad`).
 
 A forwarder channel does **not** embed `boot.dol` inside the NAND: it only contains a tiny stub that loads `boot.dol` from SD or USB. That means updating `wii-store` on your SD/USB automatically updates what the channel launches.

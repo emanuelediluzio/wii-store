@@ -12,7 +12,7 @@ jobs:
           make -C wii
           mkdir -p package/apps/wii-store
           cp wii/boot.dol wii/meta.xml wii/config.example.ini package/apps/wii-store/
-          cp wii/assets/Nunito-OFL.txt package/apps/wii-store/
+          cp wii/assets/icon.png wii/assets/Nunito-OFL.txt package/apps/wii-store/
       - uses: actions/upload-artifact@v4
         with:
           name: Wii-Store-Homebrew

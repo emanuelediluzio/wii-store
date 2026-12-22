@@ -22,6 +22,8 @@ These builds lack a publisher certificate. The Mac app is ad hoc signed and has 
 
 ## From your computer to your Wii
 
+**Development preview.** The updated desktop screens, audio feedback, disc uploads, per-game server controls and [experimental Dolphin channel](channel/README.md) below describe the main branch. The downloads above are the earlier 0.4.1 release. Use matching desktop and Wii builds for the new features.
+
 | Choose folders on macOS | Check the indexed games |
 | --- | --- |
 | ![Wii Store on macOS with the Games folder selected](assets/screenshots/mac-folders.jpg) | ![Library section of the desktop window showing six sample entries](assets/screenshots/mac-library.jpg) |
@@ -51,7 +53,7 @@ The console screenshots were captured in Dolphin 2609b with emulated controllers
 
 1. **Open the desktop app** using the package for your operating system. No Python installation is required.
 2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
-3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
+3. **Choose what to share.** Click **+ Add folders** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare storage.** Copy the Wii package’s `apps` folder to the root of your FAT32 SD card or USB drive. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/` or `usb:/apps/wii-store/`. A configured SD card takes priority. Wii Store mounts a single USB volume. Keep a copy of any existing configuration before replacing it.
 5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Shared folders**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
 
@@ -77,7 +79,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 On your computer, open **Roms Games Shop**, switch between **Wii** and **GameCube** and select **Download folder…**. The first shared folder is the default. Choose a cover to review the game and start a download. Restart sharing to index new files. Selecting a separate download folder does not share it with your Wii.
 
-To browse from the Wii, select **Enable Roms Games Shop on the Wii** before starting sharing. Choose a drive and open **Roms Games Shop** on the home screen. You can leave the shared folder list empty. Only download titles you have permission to use.
+To browse from the Wii, open **Shared folders** and choose **Turn on** beside **Roms Games Shop** before starting sharing. Choose a drive and open **Roms Games Shop** on the home screen. You can leave the shared folder list empty. Only download titles you have permission to use.
 
 | Action | Wii Remote |
 | --- | --- |
@@ -95,7 +97,7 @@ Catalog metadata is matched by title and platform using [VG Sales](https://githu
 
 Open **Homebrew** on the desktop to save a ZIP, or **Open Shop Channel** on Wii to install an app on the selected drive. The Wii list supports **1** for search and **Left / Right** for categories. Launch ELF-only apps from the Homebrew Channel.
 
-Press **2** on the Wii home screen to toggle music for the current session. The [ACE Music V1 Flash](https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash) instrumental uses a 30.242-second loop with a one-second crossfade. It plays from memory without network access.
+Moving between keys, selecting items and going back have distinct sound effects. Press **2** on the Wii home screen to toggle music for the current session. The [ACE Music V1 Flash](https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash) instrumental uses a 30.242-second loop with a one-second crossfade. It plays from memory without network access.
 
 ### Desktop conversion tools
 
@@ -111,7 +113,7 @@ Choose the drive, **Manage installed**, a title and **Play**. With no configurat
 
 For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX for quick boot. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
 
-**Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. Choose **Open USB Loader GX** to configure services such as Wiimmfi. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
+**Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. Choose **Use Wiimmfi for this game** and confirm to update the selected Wii title in GX. Choose **Use GX default server** to revert to the global preference. **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
@@ -136,14 +138,24 @@ Only selected folders and their subfolders are indexed. Directory names are visi
 
 ## Back up a save, remove a game and play again
 
-Keep the original game shared on the computer. The Wii uses its game ID to find the corresponding backups.
+The desktop server identifies saves by game ID, even when the game is no longer shared. On the console, open **Manage installed → select a game → Games & save backups**.
+
+### Copy a game to your computer
+
+1. Before starting sharing, enable **Allow game backups from Wii and share the From Wii folder** on the computer. Only enable this on a trusted network. Anyone with the private link can read shared files and submit uploads.
+2. Select **Copy game to computer** on Wii. The desktop checks available space, validates the disc header and verifies the transfer length and CRC32 before adding the game to **From Wii**. Existing backups are never overwritten.
+3. **Keep local copy** is selected by default. Check the computer copy before removing the local installation. Removal deletes the game folder, so keep unrelated files outside it. You can reinstall through the shared library.
+
+![Verified 18 MiB synthetic WBFS transfer in Dolphin](assets/screenshots/verified-backup.jpg)
+
+### Save files
 
 - **Wii games** — In Wii Data Management, copy a supported save from the console to SD first. Wii Store transfers [the exported file](https://wiibrew.org/wiki/SD:/private/wii/title) at `sd:/private/wii/title/ID4/data.bin`. It never writes directly to internal NAND. Copy-protected saves that cannot be exported are unsupported.
 - **GameCube games** — Enable per-game memory card emulation in Nintendont. Wii Store uses `saves/ID4.raw` on the selected game drive. Physical cards and shared `ninmem.raw` cards are unsupported.
 
-1. Open **Manage installed**, select the game and choose **Back up save**. Wait for confirmation on the Wii and check the backup folder shown on the computer. Each upload creates a separate version, up to 64 MiB per file.
+1. Open **Manage installed**, select the game and choose **Games & save backups → Back up save**. Wait for confirmation on the Wii and check the backup folder shown on the computer. Each upload creates a separate version, up to 64 MiB per file.
 2. To free space, select the game again, choose **Delete from drive** and confirm **Delete entire folder**. This removes the entire selected installation folder. The standard save locations and desktop copies remain intact.
-3. Reinstall the game from **Game library**. If the local save is still current, continue playing. To recover the latest computer backup, open **Manage installed**, select the game, choose **Restore save** and confirm with **A**.
+3. Reinstall the game from **Game library**. If the local save is still current, continue playing. To recover the latest computer backup, open **Manage installed**, select the game, choose **Games & save backups → Restore save** and confirm with **A**.
 4. For Wii saves, finish by importing the SD copy through Wii Data Management. For GameCube saves, Nintendont reads the restored virtual card directly.
 
 Restore downloads to a temporary file first. An existing local file is retained with a `.previous` suffix. Move that copy somewhere safe before another restore. The app checks transfer lengths but cannot validate the contents of a save. Keep an independent backup of important progress.
@@ -160,7 +172,7 @@ cd ../wii
 make
 ```
 
-The desktop binary is in `desktop-rs/target/release/`. Pair `wii/boot.dol` with `wii/meta.xml` and the generated configuration. See the [desktop workflow](.github/workflows/desktop.yml) for packaging and the [forwarder guide](docs/forwarder.md) for a Wii Menu shortcut.
+The desktop binary is in `desktop-rs/target/release/`. Pair `wii/boot.dol` with `wii/meta.xml` and the generated configuration. See the [desktop workflow](.github/workflows/desktop.yml) for packaging and the [Dolphin channel guide](channel/README.md) for the standalone Wii Menu build.
 
 ## Legacy server
 
