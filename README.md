@@ -16,7 +16,7 @@ Install [Wii Store v0.4.0](https://github.com/emanuelediluzio/wii-store/releases
 | Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
 | Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.0) · [Optional tools for archived games](#choose-a-source-on-the-wii)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.4.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.4.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
@@ -45,7 +45,7 @@ These builds lack a publisher certificate. The Mac app is ad hoc signed and has 
 | **Change pages** | **Check details before installing** |
 | ![Second page of the Wii library](assets/screenshots/page-two.jpg) | ![Selected game and install button](assets/screenshots/game-details.jpg) |
 
-The console screenshots were captured in Dolphin 2609b with emulated Wii Remote input. The test library contains synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
+The console screenshots were captured in Dolphin 2609b with emulated controllers. The folder browsing demo uses synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
 
 ## Get started
 
@@ -53,17 +53,19 @@ The console screenshots were captured in Dolphin 2609b with emulated Wii Remote 
 2. **Extract the Wii ZIP** on your computer. Keep its `apps/wii-store` folder together.
 3. **Choose what to share.** Click **Choose folders…** and select one or more library folders in Finder, File Explorer or your Linux file manager. Select your computer's LAN address, then choose **Start sharing**. Check the game list and keep the app open. Stop and restart sharing to rescan. The app remembers your selections and starts offline.
 4. **Prepare storage.** Copy the Wii package’s `apps` folder to the root of your FAT32 SD card or USB drive. In the desktop app, choose **Save config.ini** and save it alongside `boot.dol` in `sd:/apps/wii-store/` or `usb:/apps/wii-store/`. A configured SD card takes priority. Wii Store mounts a single USB volume. Keep a copy of any existing configuration before replacing it.
-5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Game library → Shared folders**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
+5. **Install from the Wii.** Open Wii Store in the Homebrew Channel, select USB or SD, then open **Shared folders**. Use **A** to open a shared folder and **B** to go up one level. Point at a cover or move with the D-pad. Use **+ / −** to change pages. Press **1** to search or **2** to filter by Wii or GameCube within the current folder and its subfolders. **B** clears the filter first. Press **A** to inspect a game and select **Install** to confirm. **B** cancels a download. Select the same game again to resume it.
 
 The computer and Wii must be able to reach each other on the same trusted network. Allow inbound TCP port 8090 on your private network. The configuration contains a private access key. Anyone with the full address can read shared games and saves and upload save versions. Traffic uses plain HTTP. Keep the port off the public internet and regenerate the configuration if your computer's LAN address changes.
 
 ## Choose a source on the Wii
 
-| Choose a source | Browse the online catalog |
+| Home screen | Search by full title |
 | --- | --- |
-| ![Shared folders and Roms Games](assets/screenshots/play-source.jpg) | ![First catalog page on Wii](assets/screenshots/play-catalog.jpg) |
-| **Select a title** | **Download on the computer** |
-| ![Selecting Wii Play](assets/screenshots/play-selection.jpg) | ![Resumed download progress](assets/screenshots/play-online.jpg) |
+| ![Wii Store home with the two consoles in Roms Games Shop](assets/screenshots/shop-home.jpg) | ![Typing Wii Play with the Wii keyboard](assets/screenshots/shop-keyboard.jpg) |
+| **Review a game** | **Browse Open Shop Channel** |
+| ![Wii Play metadata and free space](assets/screenshots/shop-detail.jpg) | ![Homebrew with app icons and categories](assets/screenshots/shop-homebrew.jpg) |
+| **Startup logo** | **Review free space** |
+| ![Wii Store loading screen](assets/screenshots/shop-startup.jpg) | ![Checking remaining space on the virtual SD card](assets/screenshots/shop-storage.jpg) |
 | **Write the converted WBFS** | **Finish installation** |
 | ![WBFS transfer](assets/screenshots/play-transfer.jpg) | ![Install confirmation](assets/screenshots/play-success.jpg) |
 | **Switch the shop to GameCube** | **Browse GameCube titles** |
@@ -71,9 +73,31 @@ The computer and Wii must be able to reach each other on the same trusted networ
 | **GameCube game details** | **Wii catalog in the same shop** |
 | ![GameCube game details](assets/screenshots/shop-gamecube-details.jpg) | ![Wii catalog grid](assets/screenshots/shop-wii.jpg) |
 
-**Shared folders** uses the directories selected in the desktop app. **Roms Games** is optional. Only download titles you have permission to use. Check **Enable Roms Games on the Wii** before starting sharing. You can leave the folder list empty in this mode. The desktop **Roms Games Shop** tab switches between Wii and GameCube catalogs, supports search and filters, and can download either kind of game straight into a folder you choose. Neither app opens a browser.
+### Roms Games Shop
 
-On the console choose **Game library → Roms Games**. Press **1** to search, **+ / −** to move six rows at a time, or **Right / Left** for the next or previous site page. The shop carries both **Wii** and **GameCube** titles: point at the console button above the grid, or press **2** and change **Console** at the top of the filter screen. Pick a title and confirm **Download and install**. Wii games arrive as WBFS. GameCube games arrive as a full ISO in `games/Title [ID6]/game.iso`, the layout Nintendont reads, and GameCube NKit images are expanded back to a full ISO with the NKit CLI first. The computer retrieves the archive and prepares the image. Keep the desktop app running through the final transfer. Press **B** during download to stop. Select the same title again to resume a partial archive when the site supports it.
+On your computer, open **Roms Games Shop**, switch between **Wii** and **GameCube** and select **Download folder…**. The first shared folder is the default. Choose a cover to review the game and start a download. Restart sharing to index new files. Selecting a separate download folder does not share it with your Wii.
+
+To browse from the Wii, select **Enable Roms Games Shop on the Wii** before starting sharing. Choose a drive and open **Roms Games Shop** on the home screen. You can leave the shared folder list empty. Only download titles you have permission to use.
+
+| Action | Wii Remote |
+| --- | --- |
+| Switch console | Point at **Show GameCube** or **Show Wii**, or press **2**, change **Console** and press **+**. |
+| Search by title | Press **1**. Point or use the D-pad and **A** to type. Use **Space** between words, **B** to delete, **−** to clear and **+** to search. |
+| Narrow results | Press **2** to combine initial, genre, year and sort order. Press **+** to apply. |
+| Browse | Press **+ / −** to move between pages of ten covers. Press **A** for details. |
+| Install | Choose **Prepare download**. Review available space, remaining bytes and the 64 MiB reserve, then confirm. Press **B** to cancel. A partial archive can resume if the source supports it. |
+
+Wii images use WBFS. GameCube images use `games/Title [ID6]/game.iso` for Nintendont. The computer expands GameCube NKit discs to ISO. Keep it running until the transfer finishes. **Manage installed** lists the largest items first. Back up your saves before removing games.
+
+Catalog metadata is matched by title and platform using [VG Sales](https://github.com/saemaqazi/vgsales.csv). Some games lack a matching year, genre or publisher and will be absent from filters that require those fields.
+
+### Homebrew and menu music
+
+Open **Homebrew** on the desktop to save a ZIP, or **Open Shop Channel** on Wii to install an app on the selected drive. The Wii list supports **1** for search and **Left / Right** for categories. Launch ELF-only apps from the Homebrew Channel.
+
+Press **2** on the Wii home screen to toggle music for the current session. The [ACE Music V1 Flash](https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash) instrumental uses a 30.242-second loop with a one-second crossfade. It plays from memory without network access.
+
+### Desktop conversion tools
 
 Install [7-Zip](https://www.7-zip.org/) as `7z` and the [NKit CLI](https://github.com/Nanook/NKit/releases) as `nkit` on your computer for archived NKit images. The server checks the WiiStore application data folder’s `tools` directory and the system PATH. On macOS it also checks `/opt/homebrew/bin` and `/usr/local/bin`. Allow disk space for the archive, extracted image and conversion. Partial archives stay in the app’s `downloads` folder. Completed online games remain available in the server session until sharing stops. This integration depends on the third-party site’s page format and direct file availability.
 
@@ -87,7 +111,9 @@ Choose the drive, **Manage installed**, a title and **Play**. With no configurat
 
 For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX for quick boot. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
 
-**Tested in Dolphin 2609b on macOS.** Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
+**Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. Choose **Open USB Loader GX** to configure services such as Wiimmfi. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
+
+**Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
 ## 3D covers
 
@@ -138,7 +164,7 @@ The desktop binary is in `desktop-rs/target/release/`. Pair `wii/boot.dol` with 
 
 ## Legacy server
 
-The original Python setup remains available for the remote queue, Open Shop Channel, covers and cheat codes. These features use a separate server profile. The native desktop profile provides game sharing and save backups.
+The original Python server profile remains available for the remote queue and cheat codes. The native desktop app supports shared folders, online catalogs, homebrew, covers and save backups.
 
 ```sh
 python3 server/library_server.py --library ~/wii/library --cache ~/wii/cache
