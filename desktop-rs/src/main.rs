@@ -6,6 +6,7 @@ mod library;
 mod preview;
 mod server;
 mod shop;
+mod theme;
 use eframe::egui;
 use server::Session;
 use std::{
@@ -72,158 +73,305 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        let blue = egui::Color32::from_rgb(0, 102, 190);
         egui::CentralPanel::default()
-            .frame(
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                theme::sky(ui);
+                self.preview.navigation(ui, self.active.is_some());
                 egui::Frame::new()
-                    .inner_margin(18)
-                    .fill(egui::Color32::from_rgb(233, 246, 255)),
-            )
-            .show(ctx, |ui| self.panel(ui, ctx, blue));
+                    .inner_margin(egui::Margin::symmetric(28, 14))
+                    .show(ui, |ui| {
+                        self.preview.transfer(ui);
+                        if self.preview.store(ui, &self.home, &self.roots) {
+                            return;
+                        }
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.set_max_width(ui.available_width().min(912.));
+                                    ui.add_space(12.);
+                                    ui.with_layout(
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            self.library(ui, ctx);
+                                            if !self.status.is_empty() {
+                                                ui.label(&self.status);
+                                            }
+                                            ui.add_space(16.);
+                                        },
+                                    );
+                                });
+                            });
+                    });
+            });
     }
 }
 impl App {
-    fn panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, blue: egui::Color32) {
-        ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
-        ui.add_space(8.);
-        ui.horizontal(|ui| {
-            ui.heading(egui::RichText::new("Wii Store").size(30.).strong());
-            self.preview.tabs(ui);
-
-            ui.label(
-                egui::RichText::new(if self.active.is_some() {
-                    "●  SHARING"
-                } else {
-                    "○  OFFLINE"
-                })
-                .color(blue),
-            );
-        });
-        ui.separator();
-        self.preview.transfer(ui);
-        if self.preview.store(ui, &self.home, &self.roots) {
-            return;
+    fn pick(&mut self) {
+        for path in rfd::FileDialog::new()
+            .set_title("Share folders with your Wii")
+            .pick_folders()
+            .unwrap_or_default()
+        {
+            if path.is_dir() && !self.roots.contains(&path) {
+                self.roots.push(path);
+            }
         }
+    }
+    fn library(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        use theme::*;
         if let Some((session, server)) = self.active.clone() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
-            ui.label("Use this server address in apps/wii-store/config.ini on SD or USB");
-            ui.monospace(self.url());
-            let mut stop = false;
-            ui.horizontal(|ui| {
-                if ui.button("Save config.ini…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("config.ini")
-                        .save_file()
-                    {
-                        self.status = fs::write(path, format!("server = {}\n", self.url()))
-                            .map_or_else(|e| e.to_string(), |_| "Configuration saved.".into());
+            panel().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.heading("Connect your Wii");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(button("Stop sharing", 160., false)).clicked() {
+                            session.online.stop();
+                            for _ in 0..4 {
+                                server.unblock();
+                            }
+                            self.active = None;
+                            self.status = "Sharing stopped. Active transfers may finish.".into();
+                        }
+                    });
+                });
+                let setup_hint =
+                    "Save config.ini in apps/wii-store on SD or USB. Keep this app open.";
+                ui.colored_label(MUTED, setup_hint);
+                ui.horizontal(|ui| {
+                    if ui.add(button("Save config.ini…", 177., true)).clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name("config.ini")
+                            .save_file()
+                        {
+                            self.status = fs::write(path, format!("server = {}\n", self.url()))
+                                .map_or_else(|e| e.to_string(), |_| "Configuration saved.".into());
+                        }
                     }
-                }
-                if ui.button("Copy address").clicked() {
-                    ctx.copy_text(self.url());
-                }
-                stop = ui.button("Stop sharing").clicked();
+                    if ui.add(button("Copy address", 148., false)).clicked() {
+                        ctx.copy_text(self.url());
+                        self.status = "Private address copied.".into();
+                    }
+                });
+                ui.collapsing("Show private address", |ui| {
+                    ui.monospace(self.url());
+                });
+                ui.colored_label(BLUE, session.event.lock().unwrap().as_str());
+                ui.colored_label(MUTED, format!("Save backups · {}", session.saves.display()));
             });
-            ui.colored_label(blue, session.event.lock().unwrap().as_str());
-            ui.label(format!("Save backups: {}", session.saves.display()));
-            ui.separator();
-            let catalog = session.games.lock().unwrap();
-            let games = &catalog.games;
-            ui.heading(format!("Library  ·  {} games", games.len()));
-            ui.weak("Stop and restart sharing to rescan or change folders.");
-            if session.online.enabled {
-                ui.label("Roms Games Shop enabled on your Wii.");
-            }
-            if games.is_empty() && !session.online.enabled {
-                ui.label("No supported images found. Check the folders and disc headers.");
-            }
-            egui::ScrollArea::vertical()
-                .max_height(310.)
-                .show(ui, |ui| {
-                    for g in games.values() {
-                        ui.horizontal(|ui| {
-                            ui.monospace(&g.id);
-                            ui.strong(&g.title);
-                            ui.label(g.category);
+            ui.add_space(6.);
+            panel().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.;
+                let catalog = session.games.lock().unwrap();
+                ui.horizontal(|ui| {
+                    ui.heading(format!("Shared games  ·  {}", catalog.games.len()));
+                    if session.online.enabled {
+                        ui.colored_label(BLUE, "Roms Games Shop enabled");
+                    }
+                });
+                ui.colored_label(
+                    MUTED,
+                    "Stop and restart sharing to rescan or change folders.",
+                );
+                if catalog.games.is_empty() && !session.online.enabled {
+                    ui.label("No supported images found. Check the folders and disc headers.");
+                }
+                for g in catalog.games.values() {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.monospace(&g.id);
+                        ui.add_sized(
+                            [ui.available_width() - 265., 26.],
+                            egui::Label::new(bold(&g.title, 16.))
+                                .truncate()
+                                .halign(egui::Align::Min),
+                        )
+                        .on_hover_text(&g.title);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.colored_label(
-                                blue,
+                                BLUE,
                                 match g.state {
                                     "not_prepared" => "Convert on request",
                                     other => other,
                                 },
                             );
+                            ui.colored_label(MUTED, g.category);
                         });
-                        if !g.error.is_empty() {
-                            ui.colored_label(egui::Color32::LIGHT_RED, &g.error);
-                        }
+                    });
+                    if !g.error.is_empty() {
+                        ui.colored_label(egui::Color32::DARK_RED, &g.error);
+                    }
+                }
+            });
+            return;
+        }
+        let count = self.roots.len();
+        panel().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if count == 0 {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.;
+                    folder_hero(ui);
+                    ui.label(bold("Share your library", 29.));
+                    ui.colored_label(
+                        MUTED,
+                        "Choose folders on this computer, then browse their games on your Wii.",
+                    );
+                    ui.add_space(9.);
+                    if ui.add(button("Choose folders…", 220., true)).clicked() {
+                        self.pick();
                     }
                 });
-            drop(catalog);
-            if stop {
-                session.online.stop();
-                for _ in 0..4 {
-                    server.unblock();
-                }
-                self.active = None;
-                self.status = "Sharing stopped. Active transfers may finish.".into();
-            }
-        } else {
-            ui.heading("Share your library");
-            ui.label("Choose the folders your Wii can browse. Select games on the console.");
-            ui.weak("Subfolders are included. Only folders and supported games are visible.");
-            if ui.button("Choose folders…").clicked() {
-                for path in rfd::FileDialog::new()
-                    .set_title("Share folders with your Wii")
-                    .pick_folders()
-                    .unwrap_or_default()
-                {
-                    if path.is_dir() && !self.roots.contains(&path) {
-                        self.roots.push(path);
-                    }
-                }
-            }
-            egui::ScrollArea::vertical()
-                .max_height(220.)
-                .show(ui, |ui| {
-                    self.roots.retain(|p| {
-                        ui.horizontal(|ui| {
-                            let remove = ui.small_button("Remove").clicked();
-                            ui.label(p.display().to_string());
-                            !remove
-                        })
-                        .inner
+            } else {
+                ui.horizontal(|ui| {
+                    ui.heading(format!("Shared folders  ·  {count}"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(button("+  Add folders", 155., false)).clicked() {
+                            self.pick();
+                        }
                     });
                 });
+                ui.colored_label(
+                    MUTED,
+                    "Your Wii can browse these folders and their subfolders.",
+                );
+                egui::ScrollArea::vertical()
+                    .max_height(172.)
+                    .show(ui, |ui| {
+                        self.roots.retain(|p| {
+                            let mut remove = false;
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                let (r, _) = ui.allocate_exact_size(
+                                    egui::vec2(48., 46.),
+                                    egui::Sense::hover(),
+                                );
+                                folder(ui.painter(), r.center(), 0.48);
+                                ui.vertical(|ui| {
+                                    ui.set_width(ui.available_width() - 114.);
+                                    ui.spacing_mut().item_spacing.y = 0.;
+                                    ui.add(
+                                        egui::Label::new(bold(
+                                            p.file_name()
+                                                .unwrap_or(p.as_os_str())
+                                                .to_string_lossy(),
+                                            17.,
+                                        ))
+                                        .truncate(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(p.display().to_string())
+                                                .color(MUTED),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(p.display().to_string());
+                                });
+                                remove = ui.button("Remove").clicked();
+                            });
+                            !remove
+                        });
+                    });
+            }
+        });
+        ui.add_space(6.);
+        panel().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(46., 46.), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 23., PALE);
+                shop_icon(ui.painter(), r.center(), BLUE, PALE);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    ui.label(bold("Roms Games Shop", 18.));
+                    ui.colored_label(
+                        MUTED,
+                        "Allow shop access on your Wii, even without a shared folder.",
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if self.online { "Turn off" } else { "Turn on" };
+                    let toggle = egui::Button::new(bold(label, 15.).color(if self.online {
+                        WHITE
+                    } else {
+                        MUTED
+                    }))
+                    .min_size(egui::vec2(112., 36.))
+                    .fill(if self.online { BLUE } else { PALE })
+                    .corner_radius(18);
+                    if ui
+                        .add(toggle)
+                        .on_hover_text("Toggle shop access on the Wii")
+                        .clicked()
+                    {
+                        self.online = !self.online;
+                    }
+                });
+            });
+            if self.online {
+                let notice =
+                    "Allow temporary space. Only download games you have permission to use.";
+                ui.colored_label(MUTED, notice);
+            }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Network address");
-                egui::ComboBox::from_id_salt("network")
-                    .selected_text(self.ip.to_string())
-                    .show_ui(ui, |ui| {
-                        for (name, ip) in
-                            local_ip_address::list_afinet_netifas().unwrap_or_default()
-                        {
-                            if ip.is_ipv4() {
-                                ui.selectable_value(&mut self.ip, ip, format!("{name}  {ip}"));
+                let (r, _) = ui.allocate_exact_size(egui::vec2(46., 46.), egui::Sense::hover());
+                let p = ui.painter();
+                p.circle_filled(r.center(), 23., PALE);
+                let c = r.center() + egui::vec2(0., 8.);
+                p.circle_filled(c, 2.4, BLUE);
+                for radius in [8., 14., 20.] {
+                    let points = (0..=20)
+                        .map(|i| {
+                            let a = (i as f32 - 10.) * 0.072;
+                            c + egui::vec2(a.sin(), -a.cos()) * radius
+                        })
+                        .collect();
+                    p.add(egui::Shape::line(points, egui::Stroke::new(2.6_f32, BLUE)));
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    ui.label(bold("Network address", 18.));
+                    ui.colored_label(MUTED, "Connect both devices to the same private network.");
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("network")
+                        .width(176.)
+                        .selected_text(self.ip.to_string())
+                        .show_ui(ui, |ui| {
+                            for (name, ip) in
+                                local_ip_address::list_afinet_netifas().unwrap_or_default()
+                            {
+                                if ip.is_ipv4() {
+                                    ui.selectable_value(&mut self.ip, ip, format!("{name}  {ip}"));
+                                }
                             }
-                        }
-                    });
+                        });
+                });
             });
-            ui.checkbox(&mut self.online, "Enable Roms Games Shop on the Wii");
-            if self.online {
-                ui.weak("Downloads use temporary disk space. Only download titles you have rights to use.");
-            }
-            ui.weak("Cover lookups send game IDs to GameTDB.");
-            ui.weak("Use a trusted private network. Anyone with the address can read games and saves and add backups.");
+        });
+        ui.add_space(8.);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width() - 243.);
+                ui.spacing_mut().item_spacing.y = 2.;
+                ui.colored_label(
+                    INK,
+                    "Anyone with the private link can read games and saves and add backups.",
+                );
+                ui.colored_label(MUTED, "Cover lookups send game IDs to GameTDB.");
+            });
             if ui
                 .add_enabled(
                     self.online || !self.roots.is_empty(),
-                    egui::Button::new(
-                        egui::RichText::new("Start sharing").color(egui::Color32::WHITE),
-                    )
-                    .fill(blue)
-                    .min_size(egui::vec2(156., 36.)),
+                    button("Start sharing", 222., true),
                 )
+                .on_disabled_hover_text("Choose a folder or enable the shop first.")
                 .clicked()
             {
                 self.status = self
@@ -232,15 +380,18 @@ impl App {
                     .map(|e| e.to_string())
                     .unwrap_or_default();
             }
-        }
-        ui.label(&self.status);
+        });
     }
 }
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1050., 790.])
-            .with_min_inner_size([915., 670.])
+            .with_min_inner_size([940., 670.])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png"))
+                    .expect("Wii Store icon"),
+            )
             .with_drag_and_drop(false),
         ..Default::default()
     };
@@ -248,7 +399,7 @@ fn main() -> eframe::Result {
         "Wii Store",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::light());
+            theme::setup(&cc.egui_ctx);
             Ok(Box::new(App::new(
                 dirs::data_local_dir()
                     .expect("No app data directory")

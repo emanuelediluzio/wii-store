@@ -39,6 +39,8 @@ jobs:
               mkdir -p "Wii Store.app/Contents/MacOS"
               cp target/release/wii-store-pc "Wii Store.app/Contents/MacOS/"
               cp Info.plist "Wii Store.app/Contents/"
+              mkdir -p "Wii Store.app/Contents/Resources"
+              cp assets/WiiStore.icns "Wii Store.app/Contents/Resources/"
               codesign --force --sign - "Wii Store.app"
               ditto -c -k --keepParent "Wii Store.app" dist/Wii-Store-macOS.zip ;;
           esac

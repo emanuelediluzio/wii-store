@@ -90,57 +90,13 @@ fn save(
 }
 
 impl Preview {
-    pub fn tabs(&mut self, ui: &mut Ui) {
-        for (i, title) in ["Shared folders", "Roms Games Shop", "Homebrew"]
-            .iter()
-            .enumerate()
-        {
-            let shop = i == 1;
-            let response = ui.add(
-                egui::Button::new(
-                    RichText::new(if shop {
-                        format!("        {title}")
-                    } else {
-                        title.to_string()
-                    })
-                    .strong()
-                    .size(if shop { 21. } else { 16. })
-                    .color(if shop { WHITE } else { INK }),
-                )
-                .min_size(vec2(if shop { 274. } else { 150. }, 50.))
-                .corner_radius(16)
-                .fill(if shop { BLUE } else { WHITE })
-                .stroke(egui::Stroke::new(
-                    if self.tab == i { 3_f32 } else { 0_f32 },
-                    Color32::from_rgb(0, 187, 238),
-                )),
-            );
-            if shop {
-                let p = response.rect.left_center() + vec2(29., 0.);
-                let paint = ui.painter();
-                paint.circle_stroke(p - vec2(0., 6.), 7., egui::Stroke::new(2_f32, WHITE));
-                paint.rect_filled(
-                    egui::Rect::from_center_size(p + vec2(0., 3.), vec2(30., 21.)),
-                    5,
-                    WHITE,
-                );
-                paint.text(
-                    p + vec2(-6., 2.),
-                    egui::Align2::CENTER_CENTER,
-                    "+",
-                    egui::FontId::proportional(17.),
-                    BLUE,
-                );
-                for i in [0., 1.] {
-                    paint.circle_filled(p + vec2(4. + 5. * i, 5. - 5. * i), 2., BLUE);
-                }
-            }
-            if response.clicked() && self.tab != i {
-                self.tab = i;
-                self.filters = Filters::default();
-                self.page = 0;
-                self.selected = None;
-            }
+    pub fn navigation(&mut self, ui: &mut Ui, active: bool) {
+        let next = crate::theme::header(ui, active, self.tab);
+        if next != self.tab {
+            self.tab = next;
+            self.filters = Filters::default();
+            self.page = 0;
+            self.selected = None;
         }
     }
     pub fn transfer(&mut self, ui: &mut Ui) {
@@ -250,8 +206,9 @@ impl Preview {
                         }))
                         .min_size(vec2(130., 36.))
                         .fill(if on { BLUE } else { WHITE });
-                    if ui.add(button).clicked() {
+                    if ui.add(button).clicked() && f.gc != gc {
                         f.gc = gc;
+                        f.year = 0;
                     }
                 }
             });
@@ -260,7 +217,7 @@ impl Preview {
             ui.add(
                 egui::TextEdit::singleline(&mut f.q)
                     .hint_text("Search by full title…")
-                    .desired_width(229.),
+                    .desired_width(204.),
             );
             egui::ComboBox::from_id_salt("letter")
                 .width(92.)
@@ -368,16 +325,25 @@ impl Preview {
             if ui.button("‹   Back to results").clicked() {
                 self.selected = None;
             }
-            egui::Frame::new().fill(WHITE).corner_radius(22).inner_margin(24).show(ui,|ui|{
+            crate::theme::panel().show(ui, |ui| {
                 ui.horizontal(|ui|{
                     self.art(ui,&c,300.);
+                    ui.add_space(18.);
                     ui.vertical(|ui|{
-                        ui.heading(RichText::new(&c.title).size(27.).color(INK));
+                        ui.label(crate::theme::bold(&c.title,27.));
                         ui.colored_label(BLUE,c.meta());
-                        if apps{ui.label(format!("{}   ·   {:.1} MiB   ·   Open Shop Channel",c.version,c.size as f64/1048576.));ui.label(&c.description);}
-                        else{ui.label(if c.gc{"GameCube   ·   ISO for Nintendont   ·   Roms Games Shop"}else{"Wii   ·   WBFS   ·   Roms Games Shop"});ui.label("Only download titles you have rights to use. Conversion may require external tools and extra temporary disk space.");}
+                        if apps{
+                            ui.label(format!("{}   ·   {:.1} MiB   ·   Open Shop Channel",c.version,c.size as f64/1048576.));
+                            ui.label(&c.description);
+                        }else{
+                            ui.label(if c.gc{"GameCube   ·   ISO for Nintendont"}else{"Wii   ·   WBFS"});
+                            ui.label("Only download titles you have rights to use.");
+                            ui.label("Conversion may require external tools and extra temporary disk space.");
+                        }
                         let dir=self.destination.as_ref().or(roots.first());
-                        if ui.add_enabled(dir.is_some()&&self.task.is_none(),egui::Button::new(RichText::new(if apps{"Download ZIP"}else{"Download game"}).color(WHITE).size(18.)).min_size(vec2(190.,44.)).fill(BLUE)).clicked(){
+                        let label=if apps{"Download ZIP"}else{"Download game"};
+                        let button=crate::theme::button(label,190.,true);
+                        if ui.add_enabled(dir.is_some()&&self.task.is_none(),button).clicked(){
                             if let Some(dir)=dir.cloned(){self.start(home,dir,c);}
                         }
                     });
@@ -386,6 +352,7 @@ impl Preview {
             return true;
         }
         self.filters(ui, apps);
+        ui.add_space(5.);
         let (data, partial) = match browse::snapshot(browse::Source::of(apps, self.filters.gc)) {
             Ok(Some(d)) => d,
             Ok(None) => {
