@@ -417,16 +417,33 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
     int sel = 0;
     for (;;) {
         /* The drive can take seconds to spin up: scan in a thread behind a loading screen. */
+        static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
+        static lwp_t th = LWP_THREAD_NULL;
+        if (th != LWP_THREAD_NULL) {
+            /* A scan left with B is still running: let it finish first. */
+            for (int t = 0; !scan.done; t++) {
+                ui_poll_button();
+                ui_loading("My games", "Looking for your games...", t);
+            }
+            LWP_JoinThread(th, NULL);
+            th = LWP_THREAD_NULL;
+            free(scan.items);
+        }
         scan.dev = dev;
         scan.stage = 0;
         scan.done = false;
-        static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
-        lwp_t th;
-        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 60) < 0)
+        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 60) < 0) {
+            th = LWP_THREAD_NULL;
             scan_games(NULL);
-        for (int t = 0; !scan.done || t < 36; t++)
+        }
+        bool back = false;
+        for (int t = 0; !scan.done || t < 36; t++) {
+            if (ui_poll_button() == BTN_B) { back = true; break; }
             ui_loading("My games", scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
-        LWP_JoinThread(th, NULL);
+        }
+        if (back) break;
+        if (th != LWP_THREAD_NULL) LWP_JoinThread(th, NULL);
+        th = LWP_THREAD_NULL;
         ws_installed_t *items = scan.items;
         int count = scan.count;
         ws_installed_t disc = scan.disc;
@@ -557,8 +574,6 @@ int main(int argc, char **argv)
     }
     if (!online) {
         cfg.server[0] = 0;
-        ui_message("No computer connected. Play your games or chat with Wii friends.");
-        ui_wait_button();
     } else if (cfg.desktop)
         stats_sync(cfg.server);
 
