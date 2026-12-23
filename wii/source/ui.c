@@ -1823,12 +1823,12 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 if (hover >= 0) psel = hover;
             }
             if (b == BTN_HOME) { leave = true; break; }
-            if (b == BTN_B || (b == BTN_A && hit(540, 420, 100, 60))) {
+            if (b == BTN_B || (b == BTN_A && hit(490, 420, 150, 60))) {
                 if (view == PRIVATE) { view = PEOPLE; scroll = 0; refresh = true; break; }
                 leave = true;
                 break;
             }
-            if (b == BTN_1 || (b == BTN_A && hit(129, 420, 145, 60))) {
+            if (b == BTN_1 || (b == BTN_A && hit(128, 420, 124, 60))) {
                 view = view == ROOM ? PEOPLE : ROOM;
                 scroll = 0;
                 refresh = true;
@@ -1854,7 +1854,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 if (b == BTN_UP && scroll < maxscroll) scroll++;
                 if (b == BTN_DOWN && scroll > 0) scroll--;
             }
-            if (b == BTN_2 || (b == BTN_A && hit(274, 420, 145, 60))) {
+            if (b == BTN_2 || (b == BTN_A && hit(252, 420, 118, 60))) {
                 const char *opts[] = {"Nickname", "About me", "Picture", "Back"};
                 int a = menu("My profile", dev, opts, 4, 0, false);
                 if (a == 0) ui_input_text("Nickname", nick, 17);
@@ -1864,8 +1864,8 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 refresh = true;
                 break;
             }
-            bool invite = view != PEOPLE && (b == BTN_PLUS || (b == BTN_A && hit(419, 420, 121, 60)));
-            if (view != PEOPLE && (invite || (b == BTN_A && (!pointing() || hit(12, 420, 117, 60))))) {
+            bool invite = view != PEOPLE && (b == BTN_PLUS || (b == BTN_A && hit(370, 420, 120, 60)));
+            if (view != PEOPLE && (invite || (b == BTN_A && (!pointing() || hit(12, 420, 116, 60))))) {
                 char text[73] = "";
                 if (ui_input_text(invite ? "Game and friend code" : "Write a message", text, sizeof text) &&
                     *text) {
@@ -1967,13 +1967,13 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             }
             foot();
             if (view == PEOPLE)
-                badge(26, 439, "A", "Chat");
+                badge(30, 439, "A", "Chat");
             else
-                badge(26, 439, "A", "Write");
-            badge(143, 439, "1", view == ROOM ? "Friends" : "Room");
-            badge(281, 439, "2", "Profile");
-            badge(422, 439, "+", view == PEOPLE ? "Favorite" : "Invite");
-            badge(550, 439, "B", view == PRIVATE ? "Back" : "Exit");
+                badge(30, 439, "A", "Write");
+            badge(138, 439, "1", view == ROOM ? "Friends" : "Room");
+            badge(262, 439, "2", "Profile");
+            badge(380, 439, "+", view == PEOPLE ? "Favorite" : "Invite");
+            badge(500, 439, "B", view == PRIVATE ? "Back" : "Leave");
             present();
         }
         http_response_free(&res);
