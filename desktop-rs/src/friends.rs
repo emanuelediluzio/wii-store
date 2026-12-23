@@ -39,11 +39,30 @@ struct Message {
 struct Room {
     members: HashMap<String, Member>,
     messages: VecDeque<Message>,
+    /// Game title -> how many times someone in the room started it.
+    plays: HashMap<String, u32>,
 }
 static ROOM: OnceLock<Mutex<Room>> = OnceLock::new();
 pub fn key() -> &'static str {
     static KEY: OnceLock<String> = OnceLock::new();
-    KEY.get_or_init(|| Uuid::new_v4().simple().to_string())
+    KEY.get_or_init(|| format!("{:024}{:08}", 0, Uuid::new_v4().as_u128() % 100_000_000))
+}
+/// The short room code friends type on a Wii: the last 8 digits of the key.
+pub fn code() -> &'static str {
+    &key()[24..]
+}
+/// "ip:code", "ip code" or "ip:32-hex-key" -> (ip, key).
+pub fn parse_invitation(addr: &str) -> Option<(std::net::Ipv4Addr, String)> {
+    let addr = addr.trim();
+    let (ip, k) = addr.split_once([':', ' ', '/'])?;
+    let ip: std::net::Ipv4Addr = ip.trim().parse().ok()?;
+    let k = k.trim();
+    let k = if (1..=8).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_digit()) {
+        format!("{:024}{:0>8}", 0, k)
+    } else {
+        k.to_string()
+    };
+    (k.len() == 32 && Uuid::parse_str(&k).is_ok()).then_some((ip, k))
 }
 /// A preset avatar name or a 12x12 / 16x16 grayscale photo in hex.
 fn valid_icon(s: &str) -> bool {
@@ -70,7 +89,7 @@ impl Room {
             || bio.contains('|')
             || value.len() > MAX_VALUE
             || value.contains('|')
-            || !matches!(op, "poll" | "say" | "invite" | "star")
+            || !matches!(op, "poll" | "say" | "invite" | "star" | "play")
         {
             return Err(400);
         }
@@ -121,7 +140,20 @@ impl Room {
                 user.favorites.insert(target);
             }
         }
-        if matches!(op, "say" | "invite") {
+        if op == "play" {
+            let title = text.trim();
+            if title.is_empty() || title.starts_with('@') {
+                return Err(400);
+            }
+            *self.plays.entry(title.into()).or_default() += 1;
+            if self.plays.len() > 200 {
+                let low = self.plays.iter().min_by_key(|p| *p.1).map(|p| p.0.clone());
+                if let Some(k) = low {
+                    self.plays.remove(&k);
+                }
+            }
+        }
+        if matches!(op, "say" | "invite" | "play") {
             if text.trim().is_empty() {
                 return Err(400);
             }
@@ -135,7 +167,11 @@ impl Room {
             self.messages.push_back(Message {
                 from: nick.into(),
                 to,
-                kind: if op == "invite" { "invite" } else { "say" },
+                kind: match op {
+                    "invite" => "invite",
+                    "play" => "play",
+                    _ => "say",
+                },
                 text: text.trim().into(),
             });
             if self.messages.len() > MAX_MESSAGES {
@@ -187,6 +223,27 @@ impl Room {
         Ok(out.join("\n"))
     }
 }
+static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Tell the room you started a game (sent with the next chat request).
+pub fn announce(title: &str) {
+    let t: String = title
+        .chars()
+        .filter(|c| (' '..='~').contains(c) && *c != '|')
+        .take(MAX_VALUE)
+        .collect();
+    if !t.trim().is_empty() && !t.starts_with('@') {
+        let mut p = PENDING.lock().unwrap();
+        p.truncate(4);
+        p.insert(0, t);
+    }
+}
+/// Games started in this room, most played first.
+pub fn plays() -> Vec<(String, u32)> {
+    let room = ROOM.get_or_init(Default::default).lock().unwrap();
+    let mut v: Vec<_> = room.plays.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v
+}
 pub fn serve(mut req: Request) -> io::Result<()> {
     if req.method().as_str() != "POST" || req.body_length().is_none_or(|n| n > MAX_BODY) {
         return req.respond(Response::empty(400));
@@ -234,6 +291,7 @@ struct Line {
     from: String,
     to: String,
     invite: bool,
+    play: bool,
     text: String,
 }
 #[derive(Default)]
@@ -332,6 +390,7 @@ impl Chat {
                     from: from.to_string(),
                     to: to.to_string(),
                     invite: *kind == "invite",
+                    play: *kind == "play",
                     text: text.to_string(),
                 }),
                 _ => {}
@@ -506,8 +565,16 @@ impl Chat {
                         .on_hover_text("Opens the room only, never your library")
                         .clicked()
                     {
-                        ui.ctx().copy_text(format!("{ip}:{}", key()));
+                        ui.ctx().copy_text(format!("{ip}:{}", code()));
                         self.status = "Invitation copied.".into();
+                    }
+                    if self.remote.is_empty() {
+                        ui.label(
+                            egui::RichText::new(format!("Room  {ip}   code {}", code()))
+                                .color(MUTED)
+                                .size(14.),
+                        )
+                        .on_hover_text("On a Wii: Friends › Join a room, then type this");
                     }
                 }
             });
@@ -623,7 +690,7 @@ impl Chat {
                             .lines
                             .iter()
                             .filter(|l| self.peer_of(l) == peer)
-                            .map(|l| (l.from.clone(), l.invite, l.text.clone()))
+                            .map(|l| (l.from.clone(), l.invite, l.play, l.text.clone()))
                             .collect();
                         if lines.is_empty() {
                             ui.add_space(40.);
@@ -639,7 +706,18 @@ impl Chat {
                                 )
                             });
                         }
-                        for (from, invite, text) in lines {
+                        for (from, invite, play, text) in lines {
+                            if play {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("▶  {from} started {text}"))
+                                            .color(MUTED)
+                                            .size(14.),
+                                    )
+                                });
+                                ui.add_space(4.);
+                                continue;
+                            }
                             let mine = from.eq_ignore_ascii_case(&self.profile.nick);
                             let icon = self.icon_of(&from);
                             self.bubble(ui, &from, &icon, invite, &text, mine, peer.is_empty());
@@ -704,8 +782,11 @@ impl Chat {
                     .last
                     .is_none_or(|t| t.elapsed() > Duration::from_secs(2)))
         {
-            let (op, mut value) = action.unwrap_or(("poll", String::new()));
-            if op != "star" && op != "poll" && !self.thread.is_empty() {
+            let pending = PENDING.lock().unwrap().pop();
+            let (op, mut value) = action
+                .or(pending.map(|t| ("play", t)))
+                .unwrap_or(("poll", String::new()));
+            if !matches!(op, "star" | "poll" | "play") && !self.thread.is_empty() {
                 value = format!("@{} {value}", self.thread);
             }
             let p = &self.profile;
@@ -860,14 +941,11 @@ impl Chat {
     }
 }
 fn request(addr: &str, body: String) -> Result<String, String> {
-    let invalid = "Enter a valid LAN or Tailscale invitation.";
-    let (ip, k) = addr.trim().split_once(':').ok_or(invalid)?;
-    let ip = ip.parse::<std::net::Ipv4Addr>().map_err(|_| invalid)?;
+    let invalid = "Enter a valid LAN or Tailscale invitation (address and room code).";
+    let (ip, k) = parse_invitation(addr).ok_or(invalid)?;
     if !(ip.is_private()
         || ip.is_loopback()
         || ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]))
-        || k.len() != 32
-        || Uuid::parse_str(k).is_err()
     {
         return Err(invalid.into());
     }
@@ -928,5 +1006,23 @@ mod tests {
         // 16x16 photos are accepted.
         let photo = "a".repeat(256);
         assert!(r.update(&format!("{c}|Eve|{photo}||poll|")).is_ok());
+        // Started games are announced to everyone and counted.
+        std::thread::sleep(Duration::from_millis(460));
+        let all = r.update(&format!("{c}|Eve|Sun||play|Wii Sports")).unwrap();
+        assert!(all.contains("M|Eve||play|Wii Sports"));
+        assert_eq!(r.plays.get("Wii Sports"), Some(&1));
+        assert_eq!(r.update(&format!("{c}|Eve|Sun||play|@Mac x")), Err(400));
+    }
+    #[test]
+    fn invitations() {
+        let (ip, k) = parse_invitation("192.168.1.20:4821").unwrap();
+        assert_eq!(ip.to_string(), "192.168.1.20");
+        assert_eq!(k, format!("{}{}", "0".repeat(28), "4821"));
+        assert_eq!(parse_invitation("10.0.0.2 00004821").unwrap().1, k);
+        let full = Uuid::new_v4().simple().to_string();
+        assert_eq!(parse_invitation(&format!("10.0.0.2:{full}")).unwrap().1, full);
+        assert!(parse_invitation("10.0.0.2:abc").is_none());
+        assert_eq!(key().len(), 32);
+        assert_eq!(code().len(), 8);
     }
 }

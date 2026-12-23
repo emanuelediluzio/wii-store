@@ -4,12 +4,14 @@ mod browse;
 mod catalog;
 mod covers;
 mod friends;
+mod home;
 mod incoming;
 mod library;
 mod player;
 mod preview;
 mod server;
 mod shop;
+mod stats;
 mod theme;
 use eframe::egui;
 use server::Session;
@@ -35,6 +37,7 @@ struct App {
 }
 impl App {
     fn new(home: PathBuf) -> Self {
+        stats::open(&home);
         let mut roots: Vec<PathBuf> = fs::read(home.join("folders.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())

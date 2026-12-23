@@ -7,7 +7,7 @@
   <key>CFBundleExecutable</key><string>wii-store-pc</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>6</string>
-  <key>CFBundleShortVersionString</key><string>0.5.0</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Share your selected game library with your Wii.</string>
 </dict></plist>

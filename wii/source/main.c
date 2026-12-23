@@ -20,6 +20,8 @@
 #include <strings.h>
 #include "play.h"
 #include "disc.h"
+#include "stats.h"
+#include "room.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -179,6 +181,7 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int page = 1, sel = 0;
     ws_filters_t filters = {0};
+    filters.home = 1;
     for (;;) {
         ws_hb_catalog_t rows = {0};
         ui_message("Loading catalog...");
@@ -213,6 +216,7 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                             : ui_filters(&filters, dev);
                 if (!apply)
                     continue;
+                filters.home = 0;
                 page = 1;
                 sel = 0;
                 break;
@@ -221,6 +225,17 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                 filters.gc = !filters.gc;
                 filters.year = 0;
                 page = 1;
+                sel = 0;
+                break;
+            }
+            if (k == -5 && filters.home) {
+                filters.home = 0;
+                page = 1;
+                sel = 0;
+                break;
+            }
+            if (k == -8) {
+                filters.home = 1;
                 sel = 0;
                 break;
             }
@@ -402,19 +417,27 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         free(items);
 
         if (disc_item(&cur)) {
-            int pick = ui_disc_detail(&cur);
+            int page = ui_game_page(&cur, true);
+            int pick = page == 6 ? 1 : page == 10 ? ui_disc_detail(&cur) : 0;
             if (pick == 1 && !strcmp(cur.platform, "discgc"))
                 ensure_loader(cfg, dev, "nintendont", "Nintendont");
             if (pick == 2)
                 ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
             if (pick) {
+                stats_started(cur.id, cur.name, cur.platform);
+                ui_friends_announce(cfg, cur.name);
                 ui_message("Starting %s...", cur.name);
                 ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
                 ui_wait_button();
             }
             continue;
         }
-        int act = ui_installed_detail(&cur, cfg->desktop);
+        int act = 10;
+        if (cur.id[0]) {
+            act = ui_game_page(&cur, false);
+            if (!act) continue;
+        }
+        if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
         if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
             ui_message("This action requires a server connection.");
             ui_wait_button();
@@ -437,6 +460,10 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
                 ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
             else if (!strcmp(cur.platform, "gamecube"))
                 ensure_loader(cfg, dev, "nintendont", "Nintendont");
+            if (cur.id[0]) {
+                stats_started(cur.id, cur.name, cur.platform);
+                ui_friends_announce(cfg, cur.name);
+            }
             ui_message("Starting %s...", cur.name);
             ui_message("%s", play_installed(&cur, dev));
             ui_wait_button();
@@ -486,6 +513,7 @@ int main(void)
         return 0;
     }
 
+    stats_init();
     ws_config_t cfg;
     bool online = config_load(&cfg, WS_CONFIG_PATH) == 0 && cfg.server[0];
     if (!online)
@@ -496,9 +524,10 @@ int main(void)
     }
     if (!online) {
         cfg.server[0] = 0;
-        ui_message("Offline. Play installed games or check config.ini and Wi-Fi.");
+        ui_message("No computer connected. Play your games or chat with Wii friends.");
         ui_wait_button();
-    }
+    } else if (cfg.desktop)
+        stats_sync(cfg.server);
 
     for (;;) {
         for (int i = 0; i < DEV_COUNT; i++)
@@ -508,7 +537,27 @@ int main(void)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
-            run_installed(&cfg, dev);
+            const char *opts[] = {"My games", "Friends on this network", "Storage"};
+            int k;
+            while ((k = ui_select_offline(dev, opts, 3)) == 0 || k == 1) {
+                if (k == 0) {
+                    run_installed(&cfg, dev);
+                    continue;
+                }
+                static bool net_ready;
+                if (!net_ready) {
+                    ui_message("Connecting to the network...");
+                    net_ready = http_init() == 0;
+                }
+                if (net_ready)
+                    ui_friends(&cfg, dev);
+                else {
+                    ui_message("No network. Check the Wii Internet settings.");
+                    ui_wait_button();
+                }
+            }
+            if (k == -1)
+                goto out;
             continue;
         }
 

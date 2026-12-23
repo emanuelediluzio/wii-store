@@ -64,4 +64,9 @@ void ui_splash(const char *status, int start, int end);
 bool confirm_remove_copy(const ws_installed_t *item);
 
 int ui_disc_detail(const ws_installed_t *item); /* 1 play, 2 GX, 0 back */
+/* Game page with rating and history: 6 play, 10 more options, 0 back. */
+int ui_game_page(const ws_installed_t *item, bool disc);
+int ui_select_offline(const ws_storage_t *dev, const char **labels, int count);
+/* Announces a started game in the current Friends room (or the computer's room). */
+void ui_friends_announce(const ws_config_t *cfg, const char *title);
 #endif

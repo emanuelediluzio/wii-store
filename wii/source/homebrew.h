@@ -24,12 +24,14 @@ typedef struct {
     char           categories[WS_HB_MAX_CATS][32];
     int            cat_count;
     int total, pages, loading, partial;
+    int home, row_count[2]; /* shop home: two labelled rows (labels in categories) */
 } ws_hb_catalog_t;
 
 typedef struct {
     char query[128];
     int initial, genre, year, sort;
     int gc; /* 1 = GameCube catalog */
+    int home; /* 1 = shop home (For you, Friends are playing, Best sellers) */
 } ws_filters_t;
 extern const char *ws_genres[];
 extern const char *ws_sorts[];

@@ -50,6 +50,7 @@ static int fetch_page(const char *server, unsigned page, const ws_filters_t *fil
         snprintf(url, sizeof url, "%s/api/v1/online?page=%u&q=%s&initial=%s&genre=%s&year=%d&sort=%d&view=grid&platform=%s",
                  server, page, q_enc, initial, filters->genre ? ws_genres[filters->genre] : "",
                  filters->year, filters->sort, filters->gc ? "gamecube" : "wii");
+        if (filters->home) strncat(url, "&home=1", sizeof url - strlen(url) - 1);
     } else {
         snprintf(url, sizeof(url), "%s/api/v1/homebrew?q=%s&category=%s", server, q_enc, c_enc);
     }
@@ -77,6 +78,12 @@ static int fetch_page(const char *server, unsigned page, const ws_filters_t *fil
         out->total = ws_json_u64(root, "total", 0);
         out->pages = ws_json_u64(root, "pages", 0);
         if (!out->loading && !out->pages) { ws_json_free(root); return -3; }
+        out->home = ws_json_u64(root, "home", 0);
+        const ws_json_val_t *counts = ws_json_get(root, "counts");
+        for (int i = 0; i < 2 && i < ws_json_arr_len(counts); i++) {
+            const ws_json_val_t *c = ws_json_arr_get(counts, i);
+            out->row_count[i] = c && c->type == WS_JSON_NUM ? (int)c->u64_val : 0;
+        }
     }
     const ws_json_val_t *cats = ws_json_get(root, "categories");
     int ncats = ws_json_arr_len(cats);

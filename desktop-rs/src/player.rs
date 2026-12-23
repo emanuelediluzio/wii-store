@@ -1,4 +1,4 @@
-use crate::{covers, library, theme};
+use crate::{covers, library, stats, theme};
 use eframe::egui::{self, ColorImage, TextureHandle, Ui};
 use rodio::{Decoder, OutputStream, Sink, Source};
 use std::{
@@ -24,6 +24,7 @@ pub struct Player {
     status: String,
     playing: Option<(OutputStream, Sink)>,
     volume: f32,
+    detail: Option<String>,
 }
 fn find() -> Option<PathBuf> {
     let mut paths = vec![
@@ -44,15 +45,26 @@ fn find() -> Option<PathBuf> {
     }
     paths.into_iter().find(|p| p.is_file())
 }
-pub fn launch(exe: &Path, path: &Path) -> io::Result<()> {
+/// Starts Dolphin; when `game` is given, the session and its length are recorded and
+/// the room you joined is told what you are playing.
+pub fn launch(exe: &Path, path: &Path, game: Option<&library::Game>) -> io::Result<()> {
     if !exe.is_file() || !path.is_file() {
         return Err(io::Error::other(
             "Choose Dolphin and an existing game file.",
         ));
     }
     let mut child = Command::new(exe).arg("-e").arg(path).spawn()?;
+    let id = game.map(|g| {
+        stats::started(&g.id, &g.title, g.platform);
+        crate::friends::announce(&g.title);
+        g.id.clone()
+    });
+    let began = std::time::Instant::now();
     std::thread::spawn(move || {
         let _ = child.wait();
+        if let Some(id) = id {
+            stats::played(&id, began.elapsed().as_secs());
+        }
     });
     Ok(())
 }
@@ -149,7 +161,7 @@ impl Player {
                     .add_filter("Game", &["iso", "wbfs", "rvz", "gcz", "ciso", "dol", "elf"])
                     .pick_file()
                 {
-                    self.start(&path);
+                    self.start(&path, None);
                 }
             }
         });
@@ -223,6 +235,13 @@ impl Player {
             ui.label("Add folders under Shared folders, then refresh. No server required.");
         }
         let mut selected = None;
+        if let Some(id) = self.detail.clone() {
+            if let Some(g) = self.games.iter().find(|g| g.id == id).cloned() {
+                self.game_detail(ui, &g);
+                return;
+            }
+            self.detail = None;
+        }
         let q = self.query.to_lowercase();
         egui::ScrollArea::vertical().show(ui, |ui| {
             let visible: Vec<_> = self
@@ -244,23 +263,51 @@ impl Player {
                                 theme::panel().inner_margin(12).show(ui, |ui| {
                                     ui.vertical_centered(|ui| {
                                         ui.set_width(158.);
-                                        if let Some(img) = self.images.get(&g.id) {
+                                        let art = if let Some(img) = self.images.get(&g.id) {
                                             ui.add(
                                                 egui::Image::new(img)
-                                                    .fit_to_exact_size(egui::vec2(132., 180.)),
-                                            );
+                                                    .fit_to_exact_size(egui::vec2(132., 180.))
+                                                    .sense(egui::Sense::click()),
+                                            )
                                         } else {
                                             ui.allocate_ui(egui::vec2(132., 180.), |ui| {
                                                 ui.centered_and_justified(|ui| ui.heading(&g.id));
-                                            });
-                                        }
-                                        ui.add(egui::Label::new(&g.title).truncate())
+                                            })
+                                            .response
+                                            .interact(egui::Sense::click())
+                                        };
+                                        let name = ui
+                                            .add(
+                                                egui::Label::new(&g.title)
+                                                    .truncate()
+                                                    .sense(egui::Sense::click()),
+                                            )
                                             .on_hover_text(&g.title);
+                                        let e = stats::get(&g.id);
+                                        let line = if e.rating > 0 {
+                                            stats::stars(e.rating)
+                                        } else if e.sessions > 0 {
+                                            stats::duration(e.seconds)
+                                        } else {
+                                            "Details".into()
+                                        };
+                                        let more = ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(line)
+                                                    .color(theme::BLUE)
+                                                    .size(13.),
+                                            )
+                                            .sense(egui::Sense::click()),
+                                        );
+                                        if art.clicked() || name.clicked() || more.clicked() {
+                                            self.detail = Some(g.id.clone());
+                                        }
+                                        art.on_hover_cursor(egui::CursorIcon::PointingHand);
                                         if ui
                                             .add(theme::button("Play in Dolphin", 148., true))
                                             .clicked()
                                         {
-                                            selected = Some(g.source.clone())
+                                            selected = Some((*g).clone())
                                         }
                                     });
                                 });
@@ -270,14 +317,77 @@ impl Player {
                 });
             }
         });
-        if let Some(p) = selected {
-            self.start(&p)
+        if let Some(g) = selected {
+            self.start(&g.source.clone(), Some(&g))
         }
     }
-    fn start(&mut self, p: &Path) {
+    fn game_detail(&mut self, ui: &mut Ui, g: &library::Game) {
+        if ui.button("‹   Back to My games").clicked() {
+            self.detail = None;
+            return;
+        }
+        let e = stats::get(&g.id);
+        theme::panel().inner_margin(18).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(img) = self.images.get(&g.id) {
+                    ui.add(egui::Image::new(img).fit_to_exact_size(egui::vec2(220., 300.)));
+                } else {
+                    ui.allocate_ui(egui::vec2(220., 300.), |ui| {
+                        ui.centered_and_justified(|ui| ui.heading(&g.id));
+                    });
+                }
+                ui.add_space(20.);
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new(if g.platform == "gamecube" {
+                            "GAMECUBE"
+                        } else {
+                            "WII"
+                        })
+                        .color(theme::BLUE)
+                        .size(14.)
+                        .strong(),
+                    );
+                    ui.label(theme::bold(&g.title, 27.));
+                    ui.add_space(10.);
+                    ui.label(egui::RichText::new("Your rating").color(theme::MUTED).size(14.));
+                    ui.horizontal(|ui| {
+                        for i in 1..=5u8 {
+                            let on = i <= e.rating;
+                            let star = egui::Button::new(
+                                egui::RichText::new(if on { "★" } else { "☆" })
+                                    .size(30.)
+                                    .color(if on {
+                                        egui::Color32::from_rgb(255, 184, 28)
+                                    } else {
+                                        theme::MUTED
+                                    }),
+                            )
+                            .frame(false);
+                            if ui.add(star).on_hover_text(format!("{i} of 5")).clicked() {
+                                let r = if e.rating == i { 0 } else { i };
+                                stats::rate(&g.id, &g.title, g.platform, r);
+                            }
+                        }
+                    });
+                    ui.add_space(10.);
+                    ui.label(egui::RichText::new("Progress").color(theme::MUTED).size(14.));
+                    ui.label(egui::RichText::new(stats::summary(&e)).size(17.).color(theme::INK));
+                    ui.add_space(18.);
+                    if ui.add(theme::button("Play in Dolphin", 190., true)).clicked() {
+                        self.start(&g.source.clone(), Some(g));
+                    }
+                    if !self.status.is_empty() {
+                        ui.label(&self.status);
+                    }
+                });
+            });
+        });
+    }
+    fn start(&mut self, p: &Path, game: Option<&library::Game>) {
         self.status = match &self.emulator {
             None => "Choose the Dolphin executable first.".into(),
-            Some(exe) => launch(exe, p)
+            Some(exe) => launch(exe, p, game)
                 .map(|_| "Dolphin started".to_string())
                 .unwrap_or_else(|e| e.to_string()),
         };
