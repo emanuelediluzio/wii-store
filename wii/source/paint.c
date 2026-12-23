@@ -223,7 +223,14 @@ void game_title(const char *title)
 void badge(float x, float y, const char *key, const char *text)
 {
     box(x, y, 21, 21, 11, 0xd4e8f6ff);
-    center(x + 10.5f, y + 2, 15, BLUE, key, 20);
+    if (!strcmp(key, "H")) {
+        /* The HOME button's house: roof as stacked bars, then the walls with a door. */
+        for (int i = 0; i < 5; i++)
+            box(x + 10.5f - 1.5f - i * 1.3f, y + 4 + i * 1.4f, 3 + i * 2.6f, 1.6f, 0, BLUE);
+        box(x + 5.5f, y + 11, 10, 6, 0, BLUE);
+        box(x + 9.3f, y + 13, 2.4f, 4, 0, 0xd4e8f6ff);
+    } else
+        center(x + 10.5f, y + 2, 15, BLUE, key, 20);
     label(x + 26, y + 2, 15, MUTED, text, 104);
 }
 void folder_icon(float x, float y, float s)
