@@ -42,7 +42,6 @@ static void *xfb;
 static void show(const char *text)
 {
     if (!xfb) {
-        VIDEO_Init();
         GXRModeObj *mode = VIDEO_GetPreferredMode(NULL);
         xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
         console_init(xfb, 20, 20, mode->fbWidth, mode->xfbHeight, mode->fbWidth * VI_DISPLAY_PIX_SZ);
@@ -79,6 +78,8 @@ static void back_to_menu(const char *why)
 
 int main(void)
 {
+    /* Video first: waiting for a retrace without it never returns. */
+    VIDEO_Init();
     STEP("    start");
     static const char *paths[] = {"sd:/apps/wii-store/boot.dol", "usb:/apps/wii-store/boot.dol"};
     bool sd = fatMountSimple("sd", &__io_wiisd);
@@ -132,7 +133,7 @@ int main(void)
     __io_wiisd.shutdown();
     __io_usbstorage.shutdown();
     /* No IOS reload: Wii Store keeps the channel's IOS and hardware access. */
-    if (xfb) VIDEO_SetBlack(true);
+    VIDEO_SetBlack(true);
     VIDEO_Flush();
     VIDEO_WaitVSync();
     SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
