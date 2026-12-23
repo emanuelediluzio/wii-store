@@ -8,6 +8,7 @@
 #define DI_READ_ID 0x70
 #define DI_RESET 0x8A
 #define DI_COVER 0x88
+#define DI_READ_UNENCRYPTED 0x8D
 #define WII_MAGIC 0x5D1C9EA3
 #define GC_MAGIC 0xC2339F3D
 
@@ -42,6 +43,22 @@ bool disc_probe(ws_installed_t *out)
             snprintf(out->name, sizeof out->name, "%s disc  [%s]",
                      wii == WII_MAGIC ? "Wii" : "GameCube", out->id);
             strcpy(out->path, "di");
+            /* Game title from the disc header (offset 0x20), when the drive allows it. */
+            static u8 header[0x60] ATTRIBUTE_ALIGN(32);
+            memset(in, 0, sizeof in);
+            in[0] = DI_READ_UNENCRYPTED << 24;
+            in[1] = sizeof header;
+            in[2] = 0;
+            if (IOS_Ioctl(fd, DI_READ_UNENCRYPTED, in, sizeof in, header, sizeof header) == 1 &&
+                !memcmp(header, out->id, 6)) {
+                char title[65];
+                int n = 0;
+                for (int i = 0x20; i < 0x60 && header[i] && n < 48; i++)
+                    if (header[i] >= 32 && header[i] < 127 && header[i] != '|') title[n++] = header[i];
+                while (n && title[n - 1] == ' ') n--;
+                title[n] = 0;
+                if (n >= 2) snprintf(out->name, sizeof out->name, "%s", title);
+            }
             ok = true;
         }
     }

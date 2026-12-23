@@ -50,8 +50,11 @@ static void fill(ws_stat_t *s, const char *title, const char *platform)
     if (title && *title) {
         /* Keep plain ASCII without separators so the line format stays valid. */
         int j = 0;
-        for (const char *p = title; *p && j < 64; p++)
+        for (const char *p = title; *p && j < 64; p++) {
+            if (p[0] == ' ' && p[1] == '[') break; /* drop " [RMCP01]" */
             if (*p >= 32 && *p < 127 && *p != '|') s->title[j++] = *p;
+        }
+        while (j && s->title[j - 1] == ' ') j--;
         s->title[j] = 0;
     }
     if (platform && (!strcmp(platform, "wii") || !strcmp(platform, "gamecube")))

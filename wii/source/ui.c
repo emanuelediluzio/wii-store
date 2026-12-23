@@ -1518,8 +1518,11 @@ void ui_friends_announce(const ws_config_t *cfg, const char *title)
     }
     char clean[97];
     int j = 0;
-    for (const char *p = title; *p && j < 96; p++)
+    for (const char *p = title; *p && j < 96; p++) {
+        if (p[0] == ' ' && p[1] == '[') break;
         if (*p >= 32 && *p < 127 && *p != '|') clean[j++] = *p;
+    }
+    while (j && clean[j - 1] == ' ') j--;
     clean[j] = 0;
     if (!j || *clean == '@') return;
     char body[640];

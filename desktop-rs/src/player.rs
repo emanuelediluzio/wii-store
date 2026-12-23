@@ -240,7 +240,9 @@ impl Player {
                 self.game_detail(ui, &g);
                 return;
             }
-            self.detail = None;
+            if self.scan.is_none() {
+                self.detail = None;
+            }
         }
         let q = self.query.to_lowercase();
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -254,7 +256,7 @@ impl Player {
                 .collect();
             let columns = (ui.available_width() / 199.).floor().max(1.) as usize;
             for row in visible.chunks(columns) {
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     for g in row {
                         ui.allocate_ui_with_layout(
                             egui::vec2(184., 278.),
@@ -294,8 +296,12 @@ impl Player {
                                         let more = ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(line)
-                                                    .color(theme::BLUE)
-                                                    .size(13.),
+                                                    .color(if e.rating > 0 {
+                                                        egui::Color32::from_rgb(240, 166, 0)
+                                                    } else {
+                                                        theme::BLUE
+                                                    })
+                                                    .size(if e.rating > 0 { 17. } else { 13. }),
                                             )
                                             .sense(egui::Sense::click()),
                                         );

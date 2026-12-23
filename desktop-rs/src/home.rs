@@ -9,6 +9,27 @@ pub struct Section {
     pub cards: Vec<Card>,
 }
 
+/// Catalog card for a title: exact match first, then the closest card whose name
+/// contains the title or is contained in it ("Wii Sports Resort" ->
+/// "Wii Sports + Wii Sports Resort"). Text in brackets ("[RMCP01]") is ignored.
+pub fn find<'a>(by_title: &HashMap<String, &'a Card>, title: &str) -> Option<&'a Card> {
+    let t = key(title.split(" [").next().unwrap_or(title));
+    if t.len() < 3 {
+        return None;
+    }
+    if let Some(c) = by_title.get(&t) {
+        return Some(c);
+    }
+    if t.len() < 6 {
+        return None;
+    }
+    by_title
+        .iter()
+        .filter(|(k, _)| k.len() >= 6 && (k.contains(&t) || t.contains(k.as_str())))
+        .min_by_key(|(k, _)| (k.len().abs_diff(t.len()), k.as_str()))
+        .map(|(_, c)| *c)
+}
+
 /// Genre and publisher of the games you rated, found in the catalogs already loaded.
 fn rated_cards(rated: &[(String, Entry)], cards: &[Card]) -> Vec<(Card, u8)> {
     let mut by_title: HashMap<String, &Card> = cards.iter().map(|c| (key(&c.title), c)).collect();
@@ -22,7 +43,7 @@ fn rated_cards(rated: &[(String, Entry)], cards: &[Card]) -> Vec<(Card, u8)> {
     rated
         .iter()
         .filter(|(_, e)| e.rating > 0)
-        .filter_map(|(_, e)| by_title.get(&key(&e.title)).map(|c| ((*c).clone(), e.rating)))
+        .filter_map(|(_, e)| find(&by_title, &e.title).map(|c| (c.clone(), e.rating)))
         .collect()
 }
 
@@ -40,7 +61,7 @@ pub fn for_you(cards: &[Card], stats: &[(String, Entry)], n: usize) -> Vec<Card>
         *genre.entry(&c.genre).or_default() += w;
         *publisher.entry(&c.publisher).or_default() += w;
     }
-    let seen: HashSet<String> = stats.iter().map(|(_, e)| key(&e.title)).collect();
+    let seen: HashSet<String> = rated.iter().map(|(c, _)| key(&c.title)).collect();
     let mut scored: Vec<(f32, &Card)> = cards
         .iter()
         .filter(|c| !seen.contains(&key(&c.title)) && !c.genre.is_empty())
@@ -63,11 +84,18 @@ pub fn best_sellers(cards: &[Card], skip: usize, n: usize) -> Vec<Card> {
 
 pub fn friends(cards: &[Card], plays: &[(String, u32)], n: usize) -> Vec<Card> {
     let by_title: HashMap<String, &Card> = cards.iter().map(|c| (key(&c.title), c)).collect();
-    plays
-        .iter()
-        .filter_map(|(t, _)| by_title.get(&key(t)).map(|c| (*c).clone()))
-        .take(n)
-        .collect()
+    let mut out: Vec<Card> = vec![];
+    for (t, _) in plays {
+        if let Some(c) = find(&by_title, t) {
+            if !out.iter().any(|o| o.token == c.token) {
+                out.push(c.clone());
+            }
+        }
+        if out.len() == n {
+            break;
+        }
+    }
+    out
 }
 
 pub fn sections(cards: &[Card], n: usize) -> Vec<Section> {
@@ -148,5 +176,11 @@ mod tests {
         assert_eq!(best_sellers(&cards, 0, 2)[1].title, "Wii Fit");
         let room = friends(&cards, &[("wii fit".into(), 3)], 5);
         assert_eq!(room[0].title, "Wii Fit");
+        let more = vec![card("Wii Sports + Wii Sports Resort", "Sports", "Nintendo", 3.)];
+        let resort = friends(&more, &[("Wii Sports Resort".into(), 2)], 5);
+        assert_eq!(resort[0].title, "Wii Sports + Wii Sports Resort");
+        let by: HashMap<String, &Card> = cards.iter().map(|c| (key(&c.title), c)).collect();
+        assert_eq!(find(&by, "Mario Kart Wii [RMCP01]").unwrap().title, "Mario Kart Wii");
+        assert!(find(&by, "Wii").is_none(), "too short to guess");
     }
 }
