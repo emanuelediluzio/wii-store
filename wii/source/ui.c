@@ -2398,7 +2398,18 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
             float x = 42 + i % 3 * 190, y = 186 + i / 3 * 76 + rise;
             panel(x, y, 176, 66, 18, sel == 1 + i);
             tile_icon(i, x + 13, y + 13);
-            label(x + 62, y + 22, 17, INK, labels[i], 108);
+            /* Two lines when the name is long, so it is never cut. */
+            char name[48], *cut = NULL;
+            snprintf(name, sizeof name, "%s", labels[i]);
+            if (text_width(name, 17) > 106)
+                for (char *p = name; *p; p++)
+                    if (*p == ' ') { *p = 0; if (text_width(name, 17) <= 106) cut = p; *p = ' '; }
+            if (cut) {
+                *cut = 0;
+                label(x + 62, y + 12, 17, INK, name, 108);
+                label(x + 62, y + 33, 17, INK, cut + 1, 108);
+            } else
+                label(x + 62, y + 22, 17, INK, name, 108);
         }
         /* Friends */
         float fy = 344 + rise;

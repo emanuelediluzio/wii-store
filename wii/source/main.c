@@ -442,7 +442,7 @@ static volatile bool bg_net_trying;
 static bool ensure_net(void)
 {
     for (int t = 0; bg_net_trying; t++) {
-        ui_poll_button();
+        if (ui_poll_button() == BTN_B) return false;
         ui_loading("Network", "Connecting to the network...", t);
     }
     if (!net_ready) {
@@ -797,14 +797,11 @@ static void *home_job(void *arg)
     return NULL;
 }
 
-/* Network calls are not shared between threads: park the home thread before acting. */
+/* Stop asking for news while away from the home screen. A request already under way
+   finishes on its own: http.c lets the two threads take turns. */
 static void home_pause(void)
 {
     home_active = false;
-    for (int t = 0; bg_busy; t++) {
-        ui_poll_button();
-        ui_loading("Home", "One moment...", t);
-    }
 }
 
 static void home_start(const ws_config_t *cfg, ws_storage_t *dev)
@@ -1057,6 +1054,7 @@ int main(int argc, char **argv)
 out:
     home_pause();
     bg_stop = true;
+    for (int i = 0; bg_busy && i < 300; i++) VIDEO_WaitVSync();
     music_stop();
     artwork_shutdown();
     storage_shutdown();
