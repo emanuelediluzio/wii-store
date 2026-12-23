@@ -438,7 +438,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
             scan_games(NULL);
         }
         bool back = false;
-        for (int t = 0; !scan.done || t < 36; t++) {
+        for (int t = 0; !scan.done || t < 10; t++) {
             if (ui_poll_button() == BTN_B) { back = true; break; }
             ui_loading("My games", scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
         }

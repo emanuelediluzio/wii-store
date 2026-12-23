@@ -119,11 +119,18 @@ ws_button_t ui_poll_button(void)
     return key;
 }
 
+static char last_msg[640];
+static void draw_message(const char *text, bool wait);
+
 ws_button_t ui_wait_button(void)
 {
     ws_button_t b;
-    while ((b = ui_poll_button()) == BTN_NONE)
-        VIDEO_WaitVSync();
+    /* Keep redrawing the last message so the pointer stays alive while we wait. */
+    while ((b = ui_poll_button()) == BTN_NONE) {
+        if (last_msg[0]) draw_message(last_msg, true);
+        else VIDEO_WaitVSync();
+    }
+    last_msg[0] = 0;
     return b;
 }
 
@@ -141,11 +148,17 @@ static void foot(void)
 
 void ui_message(const char *fmt, ...)
 {
-    char buf[640];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
+    vsnprintf(last_msg, sizeof last_msg, fmt, ap);
     va_end(ap);
+    draw_message(last_msg, false);
+}
+
+static void draw_message(const char *text, bool wait)
+{
+    char buf[640];
+    snprintf(buf, sizeof buf, "%s", text);
     background("Status", NULL);
     panel(42, 120, 556, 220, 24, false);
     int line = 0;
@@ -154,6 +167,7 @@ void ui_message(const char *fmt, ...)
         center(320, 173 + line * 28, line ? 16 : 21, line ? MUTED : INK, s, 524);
         line++;
     }
+    if (wait) badge(491, 439, "A", "Continue");
     present();
 }
 
