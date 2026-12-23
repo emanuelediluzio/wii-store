@@ -27,6 +27,7 @@
 #include "ws_json.h"
 #include <unistd.h>
 #include <sys/stat.h>
+#include <ogc/lwp_watchdog.h>
 
 static const char *result_text(ws_install_result_t r)
 {
