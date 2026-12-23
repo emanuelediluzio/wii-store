@@ -26,6 +26,8 @@ pub struct Preview {
     pub(crate) destination: Option<PathBuf>,
     task: Option<Task>,
     message: String,
+    browse_all: bool,
+    home: Option<(std::time::Instant, bool, Vec<crate::home::Section>)>,
 }
 
 fn space(dir: &Path, need: u64) -> io::Result<()> {
@@ -370,6 +372,15 @@ impl Preview {
                 return true;
             }
         };
+        let plain = self.filters
+            == Filters {
+                gc: self.filters.gc,
+                ..Filters::default()
+            };
+        if !apps && plain && !self.browse_all {
+            self.home_page(ui, &data);
+            return true;
+        }
         let rows = self.filters.apply(&data);
         let pages = rows.len().div_ceil(10).max(1);
         self.page = self.page.min(pages - 1);
@@ -385,6 +396,9 @@ impl Preview {
                 .color(INK),
             );
             ui.colored_label(BLUE, format!("{} results", rows.len()));
+            if !apps && plain && ui.button("‹  Home").clicked() {
+                self.browse_all = false;
+            }
             if partial {
                 ui.label("Partial catalog");
             }
@@ -417,43 +431,81 @@ impl Preview {
         {
             ui.columns(5, |cols| {
                 for (col, &&c) in cols.iter_mut().zip(line) {
-                    let tile = egui::Frame::new()
-                        .fill(WHITE)
-                        .corner_radius(16)
-                        .inner_margin(9)
-                        .show(col, |ui| {
-                            ui.vertical_centered(|ui| {
-                                self.art(ui, c, h);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&c.title).color(INK).size(15.).strong(),
-                                    )
-                                    .truncate(),
-                                );
-                                ui.add(
-                                    egui::Label::new(RichText::new(c.meta()).color(BLUE).size(12.))
-                                        .truncate(),
-                                );
-                            });
-                        })
-                        .response
-                        .interact(egui::Sense::click())
-                        .on_hover_text(&c.title)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if tile.hovered() {
-                        col.painter().rect_stroke(
-                            tile.rect,
-                            16,
-                            egui::Stroke::new(2_f32, BLUE),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if tile.clicked() {
+                    if self.tile(col, c, h) {
                         self.selected = Some(c.clone());
                     }
                 }
             });
         }
         true
+    }
+    fn tile(&mut self, col: &mut Ui, c: &Card, h: f32) -> bool {
+        let tile = egui::Frame::new()
+            .fill(WHITE)
+            .corner_radius(16)
+            .inner_margin(9)
+            .show(col, |ui| {
+                ui.vertical_centered(|ui| {
+                    self.art(ui, c, h);
+                    ui.add(
+                        egui::Label::new(RichText::new(&c.title).color(INK).size(15.).strong())
+                            .truncate(),
+                    );
+                    ui.add(egui::Label::new(RichText::new(c.meta()).color(BLUE).size(12.)).truncate());
+                });
+            })
+            .response
+            .interact(egui::Sense::click())
+            .on_hover_text(&c.title)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if tile.hovered() {
+            col.painter().rect_stroke(
+                tile.rect,
+                16,
+                egui::Stroke::new(2_f32, BLUE),
+                egui::StrokeKind::Inside,
+            );
+        }
+        tile.clicked()
+    }
+    fn home_page(&mut self, ui: &mut Ui, data: &[Card]) {
+        let gc = self.filters.gc;
+        let stale = self
+            .home
+            .as_ref()
+            .is_none_or(|(t, g, _)| *g != gc || t.elapsed() > Duration::from_secs(5));
+        if stale {
+            self.home = Some((std::time::Instant::now(), gc, crate::home::sections(data, 5)));
+        }
+        let sections = std::mem::take(&mut self.home.as_mut().unwrap().2);
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new(if gc { "GameCube home" } else { "Wii home" }).color(INK));
+            if !sections.iter().any(|s| s.title == "For you") {
+                ui.weak("Rate games in My games to get suggestions.");
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Browse all games  ›").clicked() {
+                    self.browse_all = true;
+                }
+            });
+        });
+        let rows = sections.len().max(1) as f32;
+        let h = ((ui.available_height() - 95. * rows) / rows).clamp(90., 214.);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for sec in &sections {
+                ui.label(crate::theme::bold(sec.title, 19.).color(INK));
+                ui.columns(5, |cols| {
+                    for (col, c) in cols.iter_mut().zip(&sec.cards) {
+                        if self.tile(col, c, h) {
+                            self.selected = Some(c.clone());
+                        }
+                    }
+                });
+                ui.add_space(6.);
+            }
+        });
+        if let Some(h) = self.home.as_mut() {
+            h.2 = sections;
+        }
     }
 }

@@ -20,6 +20,9 @@
 #include <strings.h>
 #include "play.h"
 #include "disc.h"
+#include "stats.h"
+#include "room.h"
+#include "dbg.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -179,6 +182,7 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int page = 1, sel = 0;
     ws_filters_t filters = {0};
+    filters.home = 1;
     for (;;) {
         ws_hb_catalog_t rows = {0};
         ui_message("Loading catalog...");
@@ -213,6 +217,7 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                             : ui_filters(&filters, dev);
                 if (!apply)
                     continue;
+                filters.home = 0;
                 page = 1;
                 sel = 0;
                 break;
@@ -221,6 +226,17 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
                 filters.gc = !filters.gc;
                 filters.year = 0;
                 page = 1;
+                sel = 0;
+                break;
+            }
+            if (k == -5 && filters.home) {
+                filters.home = 0;
+                page = 1;
+                sel = 0;
+                break;
+            }
+            if (k == -8) {
+                filters.home = 1;
                 sel = 0;
                 break;
             }
@@ -372,18 +388,66 @@ static void ensure_loader(const ws_config_t *cfg, ws_storage_t *dev, const char 
     if (rc) ui_wait_button();
 }
 
+static struct {
+    ws_storage_t *dev;
+    ws_installed_t *items, disc;
+    int count;
+    volatile int stage;
+    volatile bool found, done;
+} scan;
+
+static void *scan_games(void *arg)
+{
+    (void)arg;
+    scan.items = NULL;
+    scan.count = 0;
+    storage_list_installed(scan.dev, &scan.items, &scan.count);
+    if (scan.count > 1)
+        qsort(scan.items, scan.count, sizeof *scan.items, largest_first);
+    dbg("scan: %d games", scan.count);
+    scan.stage = 1;
+    scan.found = disc_probe(&scan.disc);
+    dbg("disc: %d %s", scan.found, scan.found ? scan.disc.name : "");
+    scan.done = true;
+    return NULL;
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
     for (;;) {
-        ws_installed_t *items = NULL;
-        int count = 0;
-        storage_list_installed(dev, &items, &count);
-
-        if (count > 1)
-            qsort(items, count, sizeof *items, largest_first);
-        ws_installed_t disc;
-        if (disc_probe(&disc)) {
+        /* The drive can take seconds to spin up: scan in a thread behind a loading screen. */
+        static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
+        static lwp_t th = LWP_THREAD_NULL;
+        if (th != LWP_THREAD_NULL) {
+            /* A scan left with B is still running: let it finish first. */
+            for (int t = 0; !scan.done; t++) {
+                ui_poll_button();
+                ui_loading("My games", "Looking for your games...", t);
+            }
+            LWP_JoinThread(th, NULL);
+            th = LWP_THREAD_NULL;
+            free(scan.items);
+        }
+        scan.dev = dev;
+        scan.stage = 0;
+        scan.done = false;
+        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 60) < 0) {
+            th = LWP_THREAD_NULL;
+            scan_games(NULL);
+        }
+        bool back = false;
+        for (int t = 0; !scan.done || t < 36; t++) {
+            if (ui_poll_button() == BTN_B) { back = true; break; }
+            ui_loading("My games", scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
+        }
+        if (back) break;
+        if (th != LWP_THREAD_NULL) LWP_JoinThread(th, NULL);
+        th = LWP_THREAD_NULL;
+        ws_installed_t *items = scan.items;
+        int count = scan.count;
+        ws_installed_t disc = scan.disc;
+        if (scan.found) {
             ws_installed_t *grown = realloc(items, (count + 1) * sizeof *items);
             if (grown) {
                 items = grown;
@@ -402,19 +466,27 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         free(items);
 
         if (disc_item(&cur)) {
-            int pick = ui_disc_detail(&cur);
+            int page = ui_game_page(&cur, true);
+            int pick = page == 6 ? 1 : page == 10 ? ui_disc_detail(&cur) : 0;
             if (pick == 1 && !strcmp(cur.platform, "discgc"))
                 ensure_loader(cfg, dev, "nintendont", "Nintendont");
             if (pick == 2)
                 ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
             if (pick) {
+                stats_started(cur.id, cur.name, cur.platform);
+                ui_friends_announce(cfg, cur.name);
                 ui_message("Starting %s...", cur.name);
                 ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
                 ui_wait_button();
             }
             continue;
         }
-        int act = ui_installed_detail(&cur, cfg->desktop);
+        int act = 10;
+        if (cur.id[0]) {
+            act = ui_game_page(&cur, false);
+            if (!act) continue;
+        }
+        if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
         if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
             ui_message("This action requires a server connection.");
             ui_wait_button();
@@ -437,6 +509,10 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
                 ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
             else if (!strcmp(cur.platform, "gamecube"))
                 ensure_loader(cfg, dev, "nintendont", "Nintendont");
+            if (cur.id[0]) {
+                stats_started(cur.id, cur.name, cur.platform);
+                ui_friends_announce(cfg, cur.name);
+            }
             ui_message("Starting %s...", cur.name);
             ui_message("%s", play_installed(&cur, dev));
             ui_wait_button();
@@ -471,12 +547,13 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     ui_init();
-    ui_splash("Starting Wii Store", 0, 30);
+    dbg_init(argc, argv);
+    ui_splash("Starting Wii Store", 0, 70);
     music_start();
-    ui_splash("Checking SD and USB", 30, 43);
+    ui_splash("Checking SD and USB", 70, 110);
 
     ws_storage_t devs[DEV_COUNT];
     if (storage_init(devs) == 0) {
@@ -486,19 +563,19 @@ int main(void)
         return 0;
     }
 
+    stats_init();
     ws_config_t cfg;
     bool online = config_load(&cfg, WS_CONFIG_PATH) == 0 && cfg.server[0];
     if (!online)
         online = config_load(&cfg, WS_USB_CONFIG_PATH) == 0 && cfg.server[0];
     if (online) {
-        ui_splash("Connecting to your library", 43, 61);
+        ui_splash("Connecting to your library", 110, 140);
         online = http_init() == 0;
     }
     if (!online) {
         cfg.server[0] = 0;
-        ui_message("Offline. Play installed games or check config.ini and Wi-Fi.");
-        ui_wait_button();
-    }
+    } else if (cfg.desktop)
+        stats_sync(cfg.server);
 
     for (;;) {
         for (int i = 0; i < DEV_COUNT; i++)
@@ -508,7 +585,27 @@ int main(void)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
-            run_installed(&cfg, dev);
+            const char *opts[] = {"My games", "Friends on this network", "Storage"};
+            int k;
+            while ((k = ui_select_offline(dev, opts, 3)) == 0 || k == 1) {
+                if (k == 0) {
+                    run_installed(&cfg, dev);
+                    continue;
+                }
+                static bool net_ready;
+                if (!net_ready) {
+                    ui_message("Connecting to the network...");
+                    net_ready = http_init() == 0;
+                }
+                if (net_ready)
+                    ui_friends(&cfg, dev);
+                else {
+                    ui_message("No network. Check the Wii Internet settings.");
+                    ui_wait_button();
+                }
+            }
+            if (k == -1)
+                goto out;
             continue;
         }
 

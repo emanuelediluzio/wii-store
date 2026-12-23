@@ -7,6 +7,9 @@
 #include "paint.h"
 #include "disc.h"
 #include "avatars.h"
+#include "room.h"
+#include "stats.h"
+#include <ogc/lwp_watchdog.h>
 #include <gccore.h>
 #include <math.h>
 #include <ogc/lwp_watchdog.h>
@@ -304,6 +307,12 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
     }
 }
 
+int ui_select_offline(const ws_storage_t *dev, const char **labels, int count)
+{
+    int k = menu("Choose a section", dev, labels, count, 0, false);
+    return k == -2 ? count - 1 : k;
+}
+
 void ui_splash(const char *status, int start, int end)
 {
     for (int t = start; t < end; t++) {
@@ -318,6 +327,17 @@ void ui_splash(const char *status, int start, int end)
             box(297 + i * 19, 361 - 5 * sinf(.19f * t - i), 9, 9, 4, i == 1 ? BLUE : AQUA);
         present();
     }
+}
+
+void ui_loading(const char *section, const char *status, int t)
+{
+    background(section, NULL);
+    float y = 186 - 4 * sinf(t * .10f);
+    store_logo(320 - 40, y - 40, 80);
+    center(320, 268, 24, INK, status, 520);
+    for (int i = 0; i < 3; i++)
+        box(297 + i * 19, 314 - 5 * sinf(.19f * t - i), 9, 9, 4, i == 1 ? BLUE : AQUA);
+    present();
 }
 
 int ui_select_mode(const ws_storage_t *dev, bool desktop)
@@ -396,8 +416,9 @@ int ui_select_mode(const ws_storage_t *dev, bool desktop)
             present();
         }
     }
-    const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "My games"};
-    return menu("Choose a section", dev, modes, 4, 0, false);
+    const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "My games", "Friends"};
+    int k = menu("Choose a section", dev, modes, 5, 0, false);
+    return k == 4 ? 6 : k;
 }
 
 #define COLS 5
@@ -660,6 +681,35 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
     }
 }
 
+/* 11x11 star drawn with runs of boxes, like the avatars. */
+static const char *star_px = "00000100000"
+                             "00001110000"
+                             "00001110000"
+                             "00011111000"
+                             "11111111111"
+                             "01111111110"
+                             "00111111100"
+                             "00111111100"
+                             "01111011110"
+                             "01110001110"
+                             "11000000011";
+static void star(float x, float y, float size, bool on)
+{
+    float c = size / 11.f;
+    for (int row = 0; row < 11; row++)
+        for (int col = 0; col < 11;) {
+            if (star_px[row * 11 + col] != '1') { col++; continue; }
+            int run = 1;
+            while (col + run < 11 && star_px[row * 11 + col + run] == '1') run++;
+            box(x + col * c, y + row * c, run * c + .5f, c + .5f, 0, on ? 0xffb81cff : 0xc6d6e6ff);
+            col += run;
+        }
+}
+static void stars(float x, float y, float size, int rating)
+{
+    for (int i = 0; i < 5; i++) star(x + i * size * 1.25f, y, size, i < rating);
+}
+
 static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installed_t *items,
                 int count, int sel, const ws_storage_t *dev, const char *filter)
 {
@@ -719,8 +769,12 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
                 box(56, y + 8, 30, 30, 15, AQUA);
                 box(67, y + 19, 8, 8, 4, WHITE);
                 label(96, y + 11, 19, INK, items[i].name, 337);
-            } else
-                label(61, y + 11, 19, INK, items[i].name, 372);
+            } else {
+                ws_stat_t *r = stats_get(items[i].id);
+                label(61, y + 11, 19, INK, items[i].name, r && r->rating ? 280 : 372);
+            }
+            ws_stat_t *rated = hb ? NULL : stats_get(items[i].id);
+            if (rated && rated->rating) stars(436 - 5 * 14 * 1.25f, y + 16, 14, rated->rating);
             char size[48];
             if (!hb && disc_item(&items[i]))
                 snprintf(size, sizeof size, "In drive");
@@ -774,6 +828,90 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev, const char *
         foot();
         badge(35, 439, "B", "Back");
         badge(471, 439, "A", "Install");
+        present();
+    }
+}
+
+static int ui_rate(const char *title, int current)
+{
+    int sel = current > 0 ? current : 3;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int hover = -1;
+        for (int i = 0; i < 5; i++)
+            if (hit(110 + i * 88, 190, 76, 76)) hover = i + 1;
+        if (hover > 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover > 0) sel = hover;
+        if (b == BTN_RIGHT && sel < 5) sel++;
+        if (b == BTN_LEFT && sel > 1) sel--;
+        if (b == BTN_MINUS) return 0;
+        if (b == BTN_A && (!pointing() || hover > 0)) return sel;
+        if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(460, 423, 160, 57))) return -1;
+        background("Rate", NULL);
+        center(320, 92, 23, INK, title, 540);
+        center(320, 132, 17, MUTED, "How much did you like it?", 500);
+        for (int i = 0; i < 5; i++) {
+            panel(110 + i * 88, 190, 76, 76, 18, i + 1 == sel);
+            star(121 + i * 88, 201, 54, i < sel);
+        }
+        const char *words[] = {"", "Not for me", "It was OK", "Good", "Great", "A favorite"};
+        center(320, 296, 21, BLUE, words[sel], 400);
+        center(320, 336, 15, MUTED, "Your ratings pick games for you in the shop.", 560);
+        foot();
+        badge(43, 439, "A", "Save");
+        badge(250, 439, "-", "Remove");
+        badge(513, 439, "B", "Back");
+        present();
+    }
+}
+
+/* Game page in My games: cover, rating and play history, then Play. */
+int ui_game_page(const ws_installed_t *item, bool disc)
+{
+    unsigned start = ticks;
+    bool gc = !strcmp(item->platform, "gamecube") || !strcmp(item->platform, "discgc");
+    const char *plat = gc ? "gamecube" : "wii";
+    for (;;) {
+        ws_stat_t *st = stats_get(item->id);
+        int rating = st ? st->rating : 0;
+        ws_button_t b = ui_poll_button();
+        bool on_play = hit(284, 300, 268, 52), on_rate = hit(284, 236, 268, 44);
+        if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(0, 421, 150, 59))) return 0;
+        if (b == BTN_A && (on_play || hit(470, 421, 170, 59) || !pointing())) return 6;
+        if (b == BTN_1 || (b == BTN_A && (on_rate || hit(150, 421, 150, 59)))) {
+            int r = ui_rate(item->name, rating);
+            if (r >= 0) stats_rate(item->id, item->name, plat, r);
+            continue;
+        }
+        if (b == BTN_2 || (b == BTN_A && hit(300, 421, 170, 59))) return 10;
+        background(disc ? "Disc in drive" : "My games", NULL);
+        panel(46, 92, 548, 301, 25, false);
+        GXTexObj *tex = artwork(NULL, item->id);
+        float h = 240 + 18 * ease(ticks - start), w = h * 176 / 240;
+        if (tex)
+            picture(tex, 163 - w / 2, 242 - h / 2, w, h, WHITE);
+        else {
+            box(163 - w * .43f, 242 - h / 2 + 7, w * .86f, h - 14, 8, 0xcde6f8ff);
+            center(163, 200, 21, BLUE, gc ? "GameCube" : "Wii", w * .8f);
+            center(163, 236, 17, INK, item->id, w * .8f);
+        }
+        label(284, 112, 16, BLUE, disc ? (gc ? "GAMECUBE DISC" : "WII DISC") : gc ? "GAMECUBE" : "WII", 280);
+        game_title(item->name);
+        char line[120];
+        stats_summary(st, line, sizeof line);
+        label(284, 212, 15, MUTED, line, 300);
+        panel(284, 236, 268, 44, 14, on_rate);
+        if (rating)
+            stars(300, 248, 20, rating);
+        else
+            label(300, 247, 17, BLUE, "Rate this game", 230);
+        box(284, 300, 268, 52, 26, on_play ? 0x008adfff : BLUE);
+        center(418, 313, 21, WHITE, "Play", 240);
+        foot();
+        badge(36, 439, "B", "Back");
+        badge(170, 439, "1", "Rate");
+        badge(318, 439, "2", "More");
+        badge(492, 439, "A", "Play");
         present();
     }
 }
@@ -985,11 +1123,88 @@ static void online_cover(const ws_homebrew_t *g, const char *server, float x, fl
         center(x, y + h * .55f, 13, INK, g->display_name, w * .76f);
     }
 }
+/* Shop home: two labelled rows of up to five covers. */
+static int online_home(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, const char *server,
+                       const ws_filters_t *f)
+{
+    enum { TILE_H = 100 };
+    int c0 = rows->row_count[0], c1 = rows->row_count[1], count = rows->count;
+    if (c0 <= 0 || c0 > 5) c0 = count < 5 ? count : 5;
+    if (c1 < 0 || c0 + c1 > count) c1 = count - c0;
+    if (c1 > 5) c1 = 5;
+    count = c0 + c1;
+    sel = clamp(sel, count);
+    const int row_y[2] = {124, 262};
+    unsigned start = ticks, change = ticks;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int hover = -1, prev = sel;
+        for (int i = 0; i < count; i++) {
+            int r = i >= c0, col = r ? i - c0 : i;
+            if (hit(42 + col * 112, row_y[r] - 4, 106, TILE_H + 8)) hover = i;
+        }
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        if (b == BTN_A && pointing() && hover < 0 && hit(30, 66, 160, 30)) return -7;
+        if (b == BTN_A && pointing() && hover < 0)
+            b = hit(0, 421, 130, 59)     ? BTN_B
+              : hit(130, 421, 133, 59) ? BTN_1
+              : hit(263, 421, 170, 59) ? BTN_PLUS
+              : hit(433, 421, 207, 59) ? BTN_A
+                                       : BTN_NONE;
+        if (b == BTN_HOME || b == BTN_B) return -2;
+        if (b == BTN_1) return -3;
+        if (b == BTN_2) return -6;
+        if (b == BTN_PLUS || b == BTN_MINUS) return -5;
+        if (b == BTN_A && count) return sel;
+        int r = sel >= c0, col = r ? sel - c0 : sel;
+        if (b == BTN_RIGHT && sel + 1 < (r ? count : c0)) sel++;
+        if (b == BTN_LEFT && col > 0) sel--;
+        if (b == BTN_DOWN && !r && c1) sel = c0 + (col < c1 ? col : c1 - 1);
+        if (b == BTN_UP && r) sel = col < c0 ? col : c0 - 1;
+        if (prev != sel) change = ticks;
+        background("Roms Games Shop", dev);
+        box(34, 68, 152, 26, 13, hit(30, 66, 160, 30) ? 0x008adfff : BLUE);
+        center(110, 72, 15, WHITE, f->gc ? "Show Wii" : "Show GameCube", 144);
+        char note[96];
+        snprintf(note, sizeof note, "Home   /   %d %s games   /   +: browse all", rows->total,
+                 f->gc ? "GameCube" : "Wii");
+        label(196, 73, 15, BLUE, note, 400);
+        for (int rr = 0; rr < 2; rr++) {
+            if (rr == 1 && !c1) break;
+            label(46, row_y[rr] - 25, 17, INK, rr < rows->cat_count ? rows->categories[rr] : "", 400);
+        }
+        if (!count) center(320, 204, 22, MUTED, "Loading suggestions...", 510);
+        for (int i = 0; i < count; i++) {
+            int rr = i >= c0, cc = rr ? i - c0 : i;
+            float lift = sel == i ? ease(ticks - change) : 0;
+            float x = 95 + cc * 112, y = row_y[rr] - 4 * lift + 5 * (1 - ease((int)(ticks - start) - i));
+            float h = TILE_H + 8 * lift, w = 84 + 6 * lift;
+            panel(x - w / 2, y, w, h, 11, i == sel);
+            online_cover(&rows->apps[i], server, x, y - 2, h + 4);
+        }
+        if (count) {
+            const ws_homebrew_t *g = &rows->apps[sel];
+            char meta[120];
+            snprintf(meta, sizeof meta, "%s   /   %s   /   %s", g->year, g->category, g->author);
+            box(40, 372, 560, 46, 15, 0xffffffed);
+            center(320, 374, 18, INK, g->display_name, 536);
+            center(320, 396, 14, BLUE, meta, 535);
+        }
+        foot();
+        badge(35, 439, "B", "Back");
+        badge(151, 439, "1", "Search");
+        badge(285, 439, "+", "All games");
+        badge(471, 439, "A", "Details");
+        present();
+    }
+}
 int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev, int page,
                    const char *server, const ws_filters_t *f)
 {
     // Leave room for the selected cover to lift without touching the console switch.
     enum { BAR_Y = 68, GRID_Y = 111, ROW_STEP = 127, TILE_H = 113 };
+    if (f->home && rows->home) return online_home(rows, sel, dev, server, f);
     int count = rows->count;
     sel = clamp(sel, count);
     char summary[160], page_label[48];
@@ -1035,6 +1250,8 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
             return -6;
         if (b == BTN_MINUS && page > 1)
             return -4;
+        if (b == BTN_MINUS && page == 1 && !f->query[0] && !f->initial && !f->genre && !f->year)
+            return -8;
         if (b == BTN_PLUS && page < rows->pages)
             return -5;
         if (b == BTN_A && count)
@@ -1221,7 +1438,7 @@ static int pick_avatar(const ws_storage_t *dev, int current)
 #define MAX_PEOPLE 24
 #define MAX_LINES 150
 typedef struct { char *nick, *icon, *bio; bool online, favorite; } person_t;
-typedef struct { char *from, *to, *text; bool invite; } line_t;
+typedef struct { char *from, *to, *text; bool invite, play; } line_t;
 static char seen_peer[MAX_PEOPLE + 1][17];
 static int seen_count[MAX_PEOPLE + 1], seen_used;
 
@@ -1242,27 +1459,168 @@ static const char *peer_of(const line_t *l, const char *me)
     return strcasecmp(l->from, me) ? l->from : l->to;
 }
 
+/* Profile kept on the SD card so the Wii remembers who you are. */
+static char my_nick[17], my_bio[41], my_id[33], my_join[40], room_url[200];
+static int my_avatar;
+static bool profile_loaded, room_local_host;
+static const char *profile_path(void)
+{
+    return access("sd:/apps/wii-store", F_OK) == 0 ? "sd:/apps/wii-store/profile.txt"
+                                                     : "usb:/apps/wii-store/profile.txt";
+}
+static void profile_load(const ws_config_t *cfg)
+{
+    if (profile_loaded) return;
+    profile_loaded = true;
+    FILE *f = fopen(profile_path(), "r");
+    if (f) {
+        char line[64];
+        char *dst[] = {my_id, my_nick, NULL, my_bio, my_join};
+        int sizes[] = {33, 17, 0, 41, 40};
+        for (int i = 0; i < 5 && fgets(line, sizeof line, f); i++) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (i == 2) {
+                for (int k = 0; k < AVATAR_COUNT; k++)
+                    if (!strcmp(line, avatar_names[k])) my_avatar = k;
+            } else
+                snprintf(dst[i], sizes[i], "%s", line);
+        }
+        fclose(f);
+    }
+    if (strlen(my_id) != 32 || strspn(my_id, "0123456789abcdef") != 32) {
+        if (cfg->chat_id[0])
+            snprintf(my_id, sizeof my_id, "%s", cfg->chat_id);
+        else {
+            u64 t = gettime();
+            for (int i = 0; i < 32; i++) {
+                t = t * 6364136223846793005ULL + 1442695040888963407ULL;
+                my_id[i] = "0123456789abcdef"[(t >> 59) & 15];
+            }
+            my_id[32] = 0;
+        }
+    }
+}
+static void profile_save(void)
+{
+    FILE *f = fopen(profile_path(), "w");
+    if (!f) return;
+    fprintf(f, "%s\n%s\n%s\n%s\n%s\n", my_id, my_nick, avatar_names[my_avatar], my_bio, my_join);
+    fclose(f);
+}
+static int room_post(const char *body, http_response_t *res)
+{
+    memset(res, 0, sizeof *res);
+    if (!room_local_host) return http_post(room_url, body, res);
+    char *out = NULL;
+    res->status = room_local(body, &out);
+    res->body = out;
+    res->body_len = out ? strlen(out) : 0;
+    return 0;
+}
+
+/* Tells the room you are in (or the paired computer's room) which game you started. */
+void ui_friends_announce(const ws_config_t *cfg, const char *title)
+{
+    profile_load(cfg);
+    if (!my_nick[0] || !title || !*title) return;
+    if (!room_url[0] && !room_local_host) {
+        if (!cfg->server[0] || !cfg->chat_id[0]) return;
+        snprintf(room_url, sizeof room_url, "%s/api/v1/friends", cfg->server);
+    }
+    char clean[97];
+    int j = 0;
+    for (const char *p = title; *p && j < 96; p++) {
+        if (p[0] == ' ' && p[1] == '[') break;
+        if (*p >= 32 && *p < 127 && *p != '|') clean[j++] = *p;
+    }
+    while (j && clean[j - 1] == ' ') j--;
+    clean[j] = 0;
+    if (!j || *clean == '@') return;
+    char body[640];
+    snprintf(body, sizeof body, "%s|%s|%s|%s|play|%s", my_id, my_nick, avatar_names[my_avatar], my_bio,
+             clean);
+    http_response_t res;
+    room_post(body, &res);
+    http_response_free(&res);
+}
+
+/* "192.168.1.20 4821" or "192.168.1.20:4821" -> room URL. */
+static bool join_url(const char *text, char *url, int n)
+{
+    unsigned a, b, c, d;
+    char sep, code[9] = "";
+    if (sscanf(text, "%u.%u.%u.%u%c%8s", &a, &b, &c, &d, &sep, code) != 6 || a > 255 || b > 255 ||
+        c > 255 || d > 255 || (sep != ' ' && sep != ':' && sep != '/') || !*code ||
+        strspn(code, "0123456789") != strlen(code))
+        return false;
+    snprintf(url, n, "http://%u.%u.%u.%u:8090/%024d%08d/api/v1/friends", a, b, c, d, 0, atoi(code));
+    return true;
+}
+
+static bool choose_room(const ws_config_t *cfg, const ws_storage_t *dev)
+{
+    const char *opts[4];
+    int acts[4], n = 0;
+    if (cfg->server[0] && cfg->chat_id[0]) { opts[n] = "Room on my computer"; acts[n++] = 0; }
+    opts[n] = room_hosting() ? "My room on this Wii" : "Host a room on this Wii"; acts[n++] = 1;
+    opts[n] = "Join a friend's room"; acts[n++] = 2;
+    opts[n] = "Back"; acts[n++] = 3;
+    int k = menu("Friends", dev, opts, n, 0, false);
+    int act = k < 0 ? 3 : acts[k];
+    room_local_host = false;
+    if (act == 0) {
+        snprintf(room_url, sizeof room_url, "%s/api/v1/friends", cfg->server);
+        return true;
+    }
+    if (act == 1) {
+        if (!room_host_start()) {
+            ui_message("Could not open a room on this Wii (code %d).\nCheck the Internet settings.", room_error());
+            ui_wait_button();
+            return false;
+        }
+        room_local_host = true;
+        room_url[0] = 0;
+        ui_message("Your room is open.\n\nFriends join with this address and code:\n%s   %s\n\n"
+                   "Same network only. Keep Wii Store open.", room_address(), room_code());
+        ui_wait_button();
+        return true;
+    }
+    if (act == 2) {
+        char text[40];
+        snprintf(text, sizeof text, "%s", my_join);
+        for (;;) {
+            if (!ui_input_text("Address and room code, e.g. 192.168.1.20 4821", text, sizeof text))
+                return false;
+            if (join_url(text, room_url, sizeof room_url)) break;
+            ui_message("Type the address, a space and the room code.\nExample: 192.168.1.20 4821");
+            ui_wait_button();
+        }
+        snprintf(my_join, sizeof my_join, "%s", text);
+        profile_save();
+        return true;
+    }
+    return false;
+}
+
 void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
 {
-    if (!cfg->chat_id[0]) {
-        ui_message("Save a new config.ini in the desktop app.\nUse a separate file for each Wii.");
-        ui_wait_button();
-        return;
+    profile_load(cfg);
+    if (!choose_room(cfg, dev)) return;
+    char *nick = my_nick, *bio = my_bio;
+    if (!nick[0]) {
+        if (!ui_input_text("Nickname (2-16 letters or digits)", nick, 17)) return;
+        profile_save();
     }
-    static char nick[17], bio[41];
-    static int avatar;
-    if (!nick[0] && !ui_input_text("Nickname (2-16 letters or digits)", nick, sizeof nick)) return;
-    char url[200], value[97] = "", body[640];
-    snprintf(url, sizeof url, "%s/api/v1/friends", cfg->server);
+    char value[97] = "", body[640];
     const char *op = "poll";
     enum { ROOM, PEOPLE, PRIVATE } view = ROOM;
     char peer[17] = "";
     int psel = 0, scroll = 0;
     for (;;) {
-        snprintf(body, sizeof body, "%s|%s|%s|%s|%s|%s", cfg->chat_id, nick, avatar_names[avatar], bio,
+        snprintf(body, sizeof body, "%s|%s|%s|%s|%s|%s", my_id, nick, avatar_names[my_avatar], bio,
                  op, value);
         http_response_t res = {0};
-        int rc = http_post(url, body, &res);
+        int rc = room_post(body, &res);
         if (rc || res.status != 200 || !res.body || res.body_len > 32768) {
             int st = res.status;
             http_response_free(&res);
@@ -1275,6 +1633,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             if (st == 429) { op = "poll"; value[0] = 0; continue; }
             bool invalid = st == 409 || st == 400;
             ui_message("%s", invalid ? "Nickname taken or invalid. Try another."
+                       : room_url[0] ? "Room unavailable. Check the address and code."
                                      : "Friends unavailable. Check your computer.");
             if (invalid) nick[0] = 0;
             ui_wait_button();
@@ -1299,7 +1658,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             if (n == 6 && *f[0] == 'P' && np < MAX_PEOPLE)
                 people[np++] = (person_t){f[1], f[4], f[5], *f[2] == '1', *f[3] == '1'};
             else if (n == 5 && *f[0] == 'M' && nl < MAX_LINES)
-                lines[nl++] = (line_t){f[1], f[2], f[4], !strcmp(f[3], "invite")};
+                lines[nl++] = (line_t){f[1], f[2], f[4], !strcmp(f[3], "invite"), !strcmp(f[3], "play")};
         }
         /* Friends list without me. */
         static person_t *friends[MAX_PEOPLE];
@@ -1362,9 +1721,10 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             if (b == BTN_2 || (b == BTN_A && hit(274, 420, 145, 60))) {
                 const char *opts[] = {"Nickname", "About me", "Picture", "Back"};
                 int a = menu("My profile", dev, opts, 4, 0, false);
-                if (a == 0) ui_input_text("Nickname", nick, sizeof nick);
-                if (a == 1) ui_input_text("About me", bio, sizeof bio);
-                if (a == 2) avatar = pick_avatar(dev, avatar);
+                if (a == 0) ui_input_text("Nickname", nick, 17);
+                if (a == 1) ui_input_text("About me", bio, 41);
+                if (a == 2) my_avatar = pick_avatar(dev, my_avatar);
+                if (a >= 0 && a <= 2) profile_save();
                 refresh = true;
                 break;
             }
@@ -1386,7 +1746,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
 
             /* Header */
             background(view == PEOPLE ? "Friends" : view == ROOM ? "Room chat" : "Private chat", dev);
-            portrait(46, 62, 24, avatar_names[avatar]);
+            portrait(46, 62, 24, avatar_names[my_avatar]);
             label(78, 64, 16, BLUE, nick, 150);
             if (view == PRIVATE) {
                 const char *icon = "";
@@ -1396,7 +1756,12 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 label(332, 64, 16, INK, peer, 170);
                 label(500, 64, 14, MUTED, "Only you two", 110);
             } else if (view == ROOM) {
-                label(250, 64, 15, MUTED, "Everyone in the room   /   Up, Down: scroll", 350);
+                if (room_local_host) {
+                    char where[80];
+                    snprintf(where, sizeof where, "Your room: %s   code %s", room_address(), room_code());
+                    label(250, 64, 15, BLUE, where, 350);
+                } else
+                    label(250, 64, 15, MUTED, "Everyone in the room   /   Up, Down: scroll", 350);
             } else {
                 label(250, 64, 15, MUTED, "A: private chat   /   +: favorite", 350);
             }
@@ -1434,6 +1799,14 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 for (int i = first, row = 0; i < ns && row < visible; i++, row++) {
                     line_t *l = shown[i];
                     int y = 93 + row * 64;
+                    if (l->play) {
+                        char note[140];
+                        snprintf(note, sizeof note, "%s started %s", l->from, l->text);
+                        box(320 - (text_width(note, 15) + 40) / 2, y + 14, text_width(note, 15) + 40, 30,
+                            15, 0xe7f6ffff);
+                        center(320, y + 19, 15, BLUE, note, 540);
+                        continue;
+                    }
                     bool mine = !strcasecmp(l->from, nick);
                     float tw = text_width(l->text, mine ? 18 : 17) + 40;
                     if (!mine && tw < text_width(l->from, 14) + 40) tw = text_width(l->from, 14) + 40;

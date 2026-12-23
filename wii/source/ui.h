@@ -61,7 +61,14 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
 bool ui_online_confirm(const ws_homebrew_t *game, const ws_storage_t *dev, const char *server);
 bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev);
 void ui_splash(const char *status, int start, int end);
+/* One frame of the animated loading screen; t counts frames. */
+void ui_loading(const char *section, const char *status, int t);
 bool confirm_remove_copy(const ws_installed_t *item);
 
 int ui_disc_detail(const ws_installed_t *item); /* 1 play, 2 GX, 0 back */
+/* Game page with rating and history: 6 play, 10 more options, 0 back. */
+int ui_game_page(const ws_installed_t *item, bool disc);
+int ui_select_offline(const ws_storage_t *dev, const char **labels, int count);
+/* Announces a started game in the current Friends room (or the computer's room). */
+void ui_friends_announce(const ws_config_t *cfg, const char *title);
 #endif

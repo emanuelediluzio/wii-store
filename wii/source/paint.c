@@ -4,6 +4,9 @@
 #include <string.h>
 #include <wiiuse/wpad.h>
 
+#define SAFE_X 13.3f
+#define SAFE_Y 20.9f
+
 __asm__(".pushsection .rodata\n.balign 32\n.global atlas\natlas:\n.incbin "
         "\"../assets/nunito.ia4\"\n.popsection");
 extern unsigned char atlas[];
@@ -50,7 +53,8 @@ void paint_init(void)
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
     GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
     Mtx44 projection;
-    guOrtho(projection, 0, 480, 0, 640, 0, 10);
+    /* Keep the 640x480 layout inside the TV safe area: shrink it 8% vertically, 4% across. */
+    guOrtho(projection, -SAFE_Y, 480 + SAFE_Y, -SAFE_X, 640 + SAFE_X, 0, 10);
     GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
     Mtx model;
     guMtxIdentity(model);
@@ -239,10 +243,10 @@ void store_logo(float x, float y, float size)
 void background(const char *title, const ws_storage_t *dev)
 {
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    dot(0, 0, 0xf2fbffff);
-    dot(640, 0, 0xf2fbffff);
-    dot(640, 480, 0xa0ddf8ff);
-    dot(0, 480, 0xa0ddf8ff);
+    dot(-SAFE_X, -SAFE_Y, 0xf2fbffff);
+    dot(640 + SAFE_X, -SAFE_Y, 0xf2fbffff);
+    dot(640 + SAFE_X, 480 + SAFE_Y, 0xa0ddf8ff);
+    dot(-SAFE_X, 480 + SAFE_Y, 0xa0ddf8ff);
     GX_End();
     for (int layer = 0; layer < 3; layer++) {
         GX_Begin(GX_TRIANGLESTRIP, GX_VTXFMT0, 82);
@@ -283,6 +287,9 @@ void pointer_read(void)
 {
     ir_t ir = {0};
     WPAD_IR(WPAD_CHAN_0, &ir);
+    /* Screen position to layout position, matching the safe-area projection. */
+    ir.x = -SAFE_X + ir.x * (640 + 2 * SAFE_X) / 640;
+    ir.y = -SAFE_Y + ir.y * (480 + 2 * SAFE_Y) / 480;
     if (!ir.valid) {
         visible = tracked = false;
         return;

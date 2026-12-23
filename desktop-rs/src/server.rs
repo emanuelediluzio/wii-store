@@ -84,6 +84,15 @@ impl Session {
                 return req.respond(Response::empty(404));
             }
         }
+        if route == ["stats"] && method == "POST" {
+            if req.body_length().is_none_or(|n| n > 65536) {
+                return req.respond(Response::empty(413));
+            }
+            let mut body = String::new();
+            req.as_reader().take(65537).read_to_string(&mut body)?;
+            let n = crate::stats::merge(&body);
+            return req.respond(Response::from_string(n.to_string()));
+        }
         if route.first() == Some(&"online") {
             if !self.online.enabled {
                 return req.respond(Response::empty(403));

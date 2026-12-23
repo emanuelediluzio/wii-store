@@ -41,6 +41,8 @@ pub struct Card {
     pub size: u64,
     pub installed: u64,
     pub gc: bool,
+    /// Worldwide sales in millions (vgsales), 0 when unknown.
+    pub sales: f32,
 }
 impl Card {
     pub fn meta(&self) -> String {
@@ -75,7 +77,7 @@ pub struct Filters {
     pub sort: usize,
     pub gc: bool,
 }
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     let mut name = name.to_lowercase().replace('é', "e").replace('&', "and");
     if let Some((a, b)) = name.split_once(", the") {
         name = format!("the {a}{b}");
@@ -224,14 +226,20 @@ fn page(n: usize, src: Source) -> io::Result<String> {
     )?;
     String::from_utf8(bytes).map_err(io::Error::other)
 }
-fn metadata(data: &[u8], src: Source) -> HashMap<String, (u16, String, String)> {
+type Meta = (u16, String, String, f32);
+fn metadata(data: &[u8], src: Source) -> HashMap<String, Meta> {
     let platform = if src.gc() { "GC" } else { "Wii" };
     let mut map = HashMap::new();
     for row in csv::Reader::from_reader(data).records().flatten() {
         if row.get(2) == Some(platform) && row.len() >= 6 {
             map.insert(
                 key(&row[1]),
-                (row[3].parse().unwrap_or(0), row[4].into(), row[5].into()),
+                (
+                    row[3].parse().unwrap_or(0),
+                    row[4].into(),
+                    row[5].into(),
+                    row.get(10).and_then(|v| v.parse().ok()).unwrap_or(0.),
+                ),
             );
         }
     }
@@ -270,10 +278,11 @@ fn build(src: Source) -> io::Result<(Vec<Card>, bool)> {
         if !seen.insert(c.url.clone()) {
             continue;
         }
-        if let Some((y, g, p)) = map.get(&key(&c.title)) {
+        if let Some((y, g, p, sales)) = map.get(&key(&c.title)) {
             c.year = *y;
             c.genre = g.clone();
             c.publisher = p.clone();
+            c.sales = *sales;
         }
         cards.push(c);
     }
@@ -380,6 +389,15 @@ pub fn snapshot(src: Source) -> Snapshot {
     }
     Ok(Some((db.data.clone(), db.partial)))
 }
+/// Cards already indexed, without starting a refresh.
+pub fn loaded(src: Source) -> Vec<Card> {
+    index(src)
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|d| d.data.to_vec())
+        .unwrap_or_default()
+}
 pub fn lookup(token: &str) -> Option<Card> {
     for src in [Source::Wii, Source::GameCube, Source::Apps] {
         if let Some(card) = index(src)
@@ -398,6 +416,17 @@ pub fn response(query: &str, apps: bool) -> Result<Value, String> {
     let Some((data, partial)) = snapshot(Source::of(apps, f.gc))? else {
         return Ok(json!({"loading":1,"apps":[]}));
     };
+    if !apps && query.split('&').any(|p| p == "home=1") {
+        let rows = crate::home::wii_rows(&data);
+        let list: Vec<_> = rows
+            .iter()
+            .flat_map(|r| r.cards.iter().map(|c| c.row(false)))
+            .collect();
+        return Ok(json!({"apps":list,"total":data.len(),"partial":partial as u8,
+            "pages":data.len().div_ceil(10).max(1),"home":1,
+            "categories":rows.iter().map(|r| r.title).collect::<Vec<_>>(),
+            "counts":rows.iter().map(|r| r.cards.len()).collect::<Vec<_>>()}));
+    }
     let rows = f.apply(&data);
     let size = if apps {
         1000
