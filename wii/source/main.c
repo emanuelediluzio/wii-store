@@ -23,6 +23,7 @@
 #include "stats.h"
 #include "room.h"
 #include "dbg.h"
+#include "covers.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -257,6 +258,42 @@ static void run_online(const ws_config_t *cfg, ws_storage_t *dev)
     }
 }
 
+/* Fetches the homebrew catalog in a thread behind the animated loading screen. */
+static struct {
+    const char *server, *query, *category;
+    ws_hb_catalog_t *out;
+    int rc;
+    volatile bool done;
+} hbjob;
+
+static void *hb_fetch_job(void *arg)
+{
+    (void)arg;
+    hbjob.rc = homebrew_fetch(hbjob.server, hbjob.query, hbjob.category, hbjob.out);
+    hbjob.done = true;
+    return NULL;
+}
+
+static int fetch_homebrew(const char *server, const char *query, const char *category,
+                          ws_hb_catalog_t *out)
+{
+    static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
+    hbjob.server = server;
+    hbjob.query = query;
+    hbjob.category = category;
+    hbjob.out = out;
+    hbjob.done = false;
+    lwp_t th;
+    if (LWP_CreateThread(&th, hb_fetch_job, NULL, stack, sizeof stack, 20) < 0)
+        return homebrew_fetch(server, query, category, out);
+    for (int t = 0; !hbjob.done; t++) {
+        ui_poll_button();
+        ui_loading("Open Shop Channel", "Loading apps...", t);
+    }
+    LWP_JoinThread(th, NULL);
+    return hbjob.rc;
+}
+
 static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
 {
     char query[128] = "";
@@ -265,8 +302,8 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
     int sel = 0;
 
     ws_hb_catalog_t hb;
-    ui_message("Loading Open Shop Channel...");
-    if (homebrew_fetch(cfg->server, query, cat_filter, &hb) != 0) {
+    covers_open(dev->root);
+    if (fetch_homebrew(cfg->server, query, cat_filter, &hb) != 0) {
         ui_message("Could not load Open Shop Channel (error %d).\n%s", http_error,
                    http_error == 1 ? "The Wii cannot look up hbb1.oscwii.org: check DNS in Internet settings."
                    : http_error == 3 ? "The Wii cannot reach the Internet from this network."
@@ -282,7 +319,7 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
         if (a == -3) {
             if (ui_input_text("Search homebrew", query, sizeof(query))) {
                 homebrew_free(&hb);
-                homebrew_fetch(cfg->server, query, cat_filter, &hb);
+                fetch_homebrew(cfg->server, query, cat_filter, &hb);
                 sel = 0;
             }
             continue;
@@ -298,7 +335,7 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
                 else
                     cat_filter[0] = '\0';
                 homebrew_free(&hb);
-                homebrew_fetch(cfg->server, query, cat_filter, &hb);
+                fetch_homebrew(cfg->server, query, cat_filter, &hb);
                 sel = 0;
             }
             continue;

@@ -776,10 +776,13 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
             int y = 91 + (i - top) * 53;
             panel(44, y, 552, 46, 11, i == sel);
             if (hb) {
-                GXTexObj *tex = artwork(server, hb->apps[i].icon);
-                if (tex)
+                bool own = !server || !*server;
+                GXTexObj *tex = own ? app_icon(hb->apps[i].name) : artwork(server, hb->apps[i].icon);
+                if (tex && own)
+                    picture(tex, 52, y + 5, 96, 36, WHITE);
+                else if (tex)
                     picture(tex, 52, y - 19, 61, 83, WHITE);
-                label(122, y + 11, 18, INK, hb->apps[i].display_name, 309);
+                label(own ? 158 : 122, y + 11, 18, INK, hb->apps[i].display_name, own ? 273 : 309);
             } else if (disc_item(&items[i])) {
                 box(56, y + 8, 30, 30, 15, AQUA);
                 box(67, y + 19, 8, 8, 4, WHITE);
@@ -947,8 +950,11 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev, const char *
             return true;
         background("Open Shop Channel", dev);
         panel(48, 100, 544, 292, 22, false);
-        GXTexObj *tex = artwork(server, hb->icon);
-        if (tex)
+        bool own = !server || !*server;
+        GXTexObj *tex = own ? app_icon(hb->name) : artwork(server, hb->icon);
+        if (tex && own)
+            picture(tex, 62, 132, 152, 57, WHITE);
+        else if (tex)
             picture(tex, 66, 69, 152, 207, WHITE);
         label(226, 130, 22, INK, hb->display_name, 338);
         label(226, 166, 17, BLUE, hb->author, 329);
