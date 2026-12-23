@@ -5,6 +5,7 @@
 #include "play.h"
 #include "artwork.h"
 #include "paint.h"
+#include "covers.h"
 #include "disc.h"
 #include "avatars.h"
 #include "room.h"
@@ -791,9 +792,130 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
         present();
     }
 }
+/* My games as a 3D cover flow: boxes on a shelf, the drive's disc always first. */
+static float flow_pos = -1;
+
+static void flow_place(float f, float *x, float *z, float *yaw)
+{
+    float a = fabsf(f), k = f < 0 ? -1 : 1;
+    if (a < 1) {
+        *x = 320 + f * 160;
+        *z = 110 - 150 * a;
+        *yaw = -f * 68;
+    } else {
+        *x = 320 + k * (160 + (a - 1) * 56);
+        *z = -40;
+        *yaw = -k * 68;
+    }
+}
+
 int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_storage_t *dev)
 {
-    return list(NULL, NULL, items, count, sel, dev, "");
+    sel = clamp(sel, count);
+    if (flow_pos < 0 || flow_pos >= count) flow_pos = sel;
+    covers_open(dev->root);
+    unsigned opened = ticks;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        /* Pointer: the middle box opens, a side box comes to the middle. */
+        int hover = -1;
+        for (int i = 0; i < count; i++) {
+            float f = i - flow_pos, x, z, yaw;
+            if (fabsf(f) > 4.5f) continue;
+            flow_place(f, &x, &z, &yaw);
+            float w = fabsf(f) < .5f ? 170 : 60;
+            if (hit(x - w / 2, 92, w, 236) && (hover < 0 || fabsf(f) < fabsf(hover - flow_pos)))
+                hover = i;
+        }
+        if (b == BTN_HOME) return -1;
+        if (b == BTN_B || (b == BTN_A && pointing() && hit(0, 420, 130, 60))) return -2;
+        if (b == BTN_A && pointing() && hover >= 0 && hover != sel) {
+            sel = hover;
+            ui_sound(SOUND_FOCUS);
+            b = BTN_NONE;
+        }
+        if (b == BTN_A && count && (!pointing() || hover == sel || hit(460, 420, 180, 60)))
+            return sel;
+        int step = b == BTN_LEFT || b == BTN_UP ? -1 : b == BTN_RIGHT || b == BTN_DOWN ? 1
+                 : b == BTN_MINUS ? -5 : b == BTN_PLUS ? 5 : 0;
+        if (step) {
+            sel = clamp(sel + step, count);
+        }
+        flow_pos += (sel - flow_pos) * .18f;
+        if (fabsf(sel - flow_pos) < .002f) flow_pos = sel;
+
+        background("My games", dev);
+        char summary[112];
+        snprintf(summary, sizeof summary, "%d games and apps     /     %.2f of %.2f GiB free", count,
+                 dev->free_bytes / 1073741824., dev->total_bytes / 1073741824.);
+        label(50, 66, 15, MUTED, summary, 530);
+        if (!count) {
+            center(320, 200, 23, MUTED, "No games yet", 490);
+            center(320, 236, 17, MUTED, "Insert a disc, or install games from the shop.", 520);
+        }
+        /* Farthest boxes first: no depth buffer, so draw back to front. */
+        int order[64], n = 0;
+        for (int i = 0; i < count && n < 64; i++)
+            if (fabsf(i - flow_pos) < 5.5f) order[n++] = i;
+        for (int a = 0; a < n; a++)
+            for (int c = a + 1; c < n; c++)
+                if (fabsf(order[c] - flow_pos) > fabsf(order[a] - flow_pos)) {
+                    int t = order[a]; order[a] = order[c]; order[c] = t;
+                }
+        scene_begin();
+        for (int k = 0; k < n; k++) {
+            int i = order[k];
+            const ws_installed_t *it = &items[i];
+            float f = i - flow_pos, x, z, yaw;
+            flow_place(f, &x, &z, &yaw);
+            bool gc = !strcmp(it->platform, "gamecube") || !strcmp(it->platform, "discgc");
+            bool app = !strcmp(it->platform, "app");
+            float w = 140, h = 196;
+            float light = 1 - fminf(fabsf(f), 4) * .1f;
+            if (disc_item(it)) {
+                float t = (ticks - opened) * 1.f;
+                float out = fabsf(f) < .5f ? 38 + 6 * sinf(t * .05f) : 22;
+                scene_disc(x, 196, z - 4, yaw, out, t * 3, w * .44f);
+            }
+            scene_box(it->id[0] ? cover(it->id) : NULL, x, 196, z, yaw, w, h, gc ? 14 : 20,
+                      gc ? 0x2b2d33ff : app ? 0x9fb6cbff : 0xf4f6f8ff,
+                      app ? 0xdbe9f5ff : gc ? 0x6b5fb0ff : 0x3a8fdcff, light);
+        }
+        scene_end();
+        /* Placeholder titles on boxes without a cover yet. */
+        for (int k = 0; k < n; k++) {
+            int i = order[k];
+            if (fabsf(i - flow_pos) > .5f || (items[i].id[0] && cover(items[i].id))) continue;
+            center(320, 170, 17, WHITE, items[i].name, 150);
+        }
+        if (count) {
+            const ws_installed_t *it = &items[sel];
+            bool gc = !strcmp(it->platform, "gamecube") || !strcmp(it->platform, "discgc");
+            center(320, 344, 23, INK, it->name, 560);
+            ws_stat_t *st = it->id[0] ? stats_get(it->id) : NULL;
+            char info[112];
+            const char *kind = disc_item(it) ? (gc ? "GameCube disc  /  In drive" : "Wii disc  /  In drive")
+                             : !strcmp(it->platform, "app") ? "Homebrew app"
+                             : gc ? "GameCube" : "Wii";
+            if (st && st->sessions) {
+                char played[80];
+                stats_summary(st, played, sizeof played);
+                snprintf(info, sizeof info, "%s  /  %s", kind, played);
+            } else
+                snprintf(info, sizeof info, "%s", kind);
+            float tw = text_width(info, 15), sw = st && st->rating ? 5 * 14 * 1.25f + 14 : 0;
+            label(320 - (tw + sw) / 2, 378, 15, MUTED, info, 540);
+            if (sw) stars(320 - (tw + sw) / 2 + tw + 14, 380, 14, st->rating);
+            char pos[24];
+            snprintf(pos, sizeof pos, "%d / %d", sel + 1, count);
+            center(320, 404, 14, BLUE, pos, 120);
+        }
+        foot();
+        badge(37, 439, "B", "Back");
+        badge(236, 439, "+", "Skip 5");
+        badge(491, 439, "A", "Open");
+        present();
+    }
 }
 int ui_hb_list(const ws_hb_catalog_t *hb, int sel, const ws_storage_t *dev, const char *query,
                const char *filter, const char *server)

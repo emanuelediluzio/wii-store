@@ -432,7 +432,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         scan.dev = dev;
         scan.stage = 0;
         scan.done = false;
-        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 60) < 0) {
+        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 20) < 0) {
             th = LWP_THREAD_NULL;
             scan_games(NULL);
         }

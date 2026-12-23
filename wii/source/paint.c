@@ -68,6 +68,9 @@ void paint_init(void)
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT1, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
     GX_SetNumChans(1);
     GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE,
                    GX_AF_NONE);
@@ -330,4 +333,119 @@ void present(void)
     VIDEO_WaitVSync();
     back ^= 1;
     ticks++;
+}
+
+/* ---- 3D scene for the cover flow. Units are layout pixels at the screen plane. ---- */
+#define SCENE_D 716.8f /* distance where 480 + margins fill the 40 degree view */
+
+void scene_begin(void)
+{
+    Mtx44 p;
+    guPerspective(p, 40, (640 + 2 * SAFE_X) / (480 + 2 * SAFE_Y), 10, 3000);
+    GX_LoadProjectionMtx(p, GX_PERSPECTIVE);
+}
+
+void scene_end(void)
+{
+    Mtx44 p;
+    guOrtho(p, -SAFE_Y, 480 + SAFE_Y, -SAFE_X, 640 + SAFE_X, 0, 10);
+    GX_LoadProjectionMtx(p, GX_ORTHOGRAPHIC);
+    GX_SetCurrentMtx(GX_PNMTX0);
+}
+
+/* Places the model so (sx, sy) is a layout position at depth dz in front of the screen. */
+static void place(float sx, float sy, float dz, float yaw)
+{
+    Mtx m, r;
+    guMtxRotDeg(r, 'y', yaw);
+    guMtxTrans(m, sx - 320, 240 - sy, dz - SCENE_D);
+    guMtxConcat(m, r, m);
+    GX_LoadPosMtxImm(m, GX_PNMTX1);
+    GX_SetCurrentMtx(GX_PNMTX1);
+}
+
+static inline void v3(float x, float y, float z, u32 c, float s, float t)
+{
+    GX_Position3f32(x, y, z);
+    GX_Color1u32(c);
+    GX_TexCoord2f32(s, t);
+}
+
+static void face(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2,
+                 float z2, float x3, float y3, float z3, u32 c)
+{
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    v3(x0, y0, z0, c, .02f, .02f);
+    v3(x1, y1, z1, c, .02f, .02f);
+    v3(x2, y2, z2, c, .02f, .02f);
+    v3(x3, y3, z3, c, .02f, .02f);
+    GX_End();
+}
+
+static u32 shade(u32 c, float k)
+{
+    u32 r = (c >> 24) * k, g = (c >> 16 & 255) * k, b = (c >> 8 & 255) * k;
+    return r << 24 | g << 16 | b << 8 | (c & 255);
+}
+
+/* A game box centred at (sx, sy), turned by yaw degrees, with its floor reflection. */
+void scene_box(GXTexObj *front, float sx, float sy, float dz, float yaw, float w, float h,
+               float depth, u32 spine, u32 blank, float light)
+{
+    place(sx, sy, dz, yaw);
+    float x = w / 2, y = h / 2, z = depth / 2;
+    u32 side = shade(spine, .78f * light), edge = shade(spine, .9f * light);
+    face(-x, y, z, -x, y, -z, -x, -y, -z, -x, -y, z, side);  /* left */
+    face(x, y, -z, x, y, z, x, -y, z, x, -y, -z, side);      /* right */
+    face(-x, y, -z, x, y, -z, x, y, z, -x, y, z, edge);      /* top */
+    face(-x, -y, z, x, -y, z, x, -y, -z, -x, -y, -z, edge);  /* bottom */
+    u32 tint = shade(0xffffffff, light);
+    u32 glow = (tint & 0xffffff00) | 0x58, none = tint & 0xffffff00;
+    if (front) GX_LoadTexObj(front, GX_TEXMAP0);
+    float s0 = front ? 0 : .02f, s1 = front ? 1 : .02f;
+    u32 top = front ? tint : shade(blank, light), low = front ? tint : shade(blank, .82f * light);
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    v3(-x, y, z, top, s0, s0);
+    v3(x, y, z, top, s1, s0);
+    v3(x, -y, z, low, s1, s1);
+    v3(-x, -y, z, low, s0, s1);
+    GX_End();
+    /* Reflection: the lower 40% mirrored under the box, fading out. */
+    float r = h * .4f;
+    if (!front) glow = (low & 0xffffff00) | 0x40, none = low & 0xffffff00;
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    v3(-x, -y - 3, z, glow, s0, s1);
+    v3(x, -y - 3, z, glow, s1, s1);
+    v3(x, -y - 3 - r, z, none, s1, front ? .6f : s1);
+    v3(-x, -y - 3 - r, z, none, s0, front ? .6f : s1);
+    GX_End();
+    if (front) GX_LoadTexObj(&font, GX_TEXMAP0);
+}
+
+/* A disc in the box plane, slid out by `out` and spinning by `turn` degrees. */
+void scene_disc(float sx, float sy, float dz, float yaw, float out, float turn, float radius)
+{
+    place(sx, sy, dz, yaw);
+    Mtx m, r, t;
+    guMtxRotDeg(r, 'y', yaw);
+    guMtxTrans(m, sx - 320, 240 - sy, dz - SCENE_D);
+    guMtxConcat(m, r, m);
+    guMtxTrans(t, out, 0, 0);
+    guMtxConcat(m, t, m);
+    guMtxRotDeg(r, 'z', turn);
+    guMtxConcat(m, r, m);
+    GX_LoadPosMtxImm(m, GX_PNMTX1);
+    static const u32 ring[] = {0xd9e2eaff, 0xf6f9fcff, 0xc5d1dcff, 0xeef3f8ff};
+    for (int band = 0; band < 3; band++) {
+        float r0 = radius * (band == 0 ? 1 : band == 1 ? .72f : .36f);
+        float r1 = radius * (band == 0 ? .72f : band == 1 ? .36f : .12f);
+        GX_Begin(GX_TRIANGLESTRIP, GX_VTXFMT1, 2 * 33);
+        for (int i = 0; i <= 32; i++) {
+            float a = i * 6.2831853f / 32, c = cosf(a), s = sinf(a);
+            u32 col = band == 1 ? 0x2f86d6ff : ring[(i / 4 + band) & 3];
+            v3(c * r0, s * r0, 0, col, .02f, .02f);
+            v3(c * r1, s * r1, 0, band == 1 ? 0x56a8eeff : ring[(i / 4 + band + 1) & 3], .02f, .02f);
+        }
+        GX_End();
+    }
 }

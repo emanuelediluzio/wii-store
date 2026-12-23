@@ -28,3 +28,10 @@ void folder_icon(float x, float y, float scale);
 extern unsigned ticks;
 float text_width(const char *s, float size);
 void store_logo(float x, float y, float size);
+
+/* 3D cover flow drawing: wrap the scene_* calls in scene_begin / scene_end. */
+void scene_begin(void);
+void scene_end(void);
+void scene_box(GXTexObj *front, float sx, float sy, float dz, float yaw, float w, float h,
+               float depth, u32 spine, u32 blank, float light);
+void scene_disc(float sx, float sy, float dz, float yaw, float out, float turn, float radius);
