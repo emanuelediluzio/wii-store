@@ -30,7 +30,10 @@ bool update_check(char *version, int n, unsigned *size)
     if (http_get(UPDATE_URL, &r) == 0 && r.status == 200 && r.body) {
         char v[24];
         unsigned s = 0;
-        if (sscanf(r.body, "%23[0-9.]|%u", v, &s) == 2 && s > 1024 && newer(v, WS_VERSION)) {
+        /* update.always on the drive offers the latest release even when it is not newer
+           (to repair an installation, and to test updates). */
+        bool always = !access("sd:/apps/wii-store/update.always", F_OK) || !access("usb:/apps/wii-store/update.always", F_OK);
+        if (sscanf(r.body, "%23[0-9.]|%u", v, &s) == 2 && s > 1024 && (always || newer(v, WS_VERSION))) {
             snprintf(version, n, "%s", v);
             *size = s;
             ok = true;
