@@ -13,6 +13,7 @@ void dbg_init(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "log=", 4) || http_init() != 0) continue;
         memset(&to, 0, sizeof to);
+        to.sin_len = sizeof to;
         to.sin_family = AF_INET;
         to.sin_port = htons(5555);
         to.sin_addr.s_addr = inet_addr(argv[i] + 4);

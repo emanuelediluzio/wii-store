@@ -45,6 +45,70 @@ static int parse_url(const char *url, char *host, size_t host_sz,
     return 0;
 }
 
+/* Fallback DNS lookup straight to public resolvers, for networks whose DNS the Wii cannot use. */
+static u32 query(const char *host, const char *server)
+{
+    u8 q[300], a[512];
+    int n = 12;
+    memset(q, 0, 12);
+    q[0] = 0x57; q[1] = 0x53; q[2] = 1; q[5] = 1; /* id, recursion desired, one question */
+    for (const char *p = host; *p && n < 280;) {
+        const char *dot = strchr(p, '.');
+        int len = dot ? dot - p : (int)strlen(p);
+        if (len <= 0 || len > 63) return 0;
+        q[n++] = len;
+        memcpy(q + n, p, len);
+        n += len;
+        p += len + (dot ? 1 : 0);
+        if (!dot) break;
+    }
+    q[n++] = 0; q[n++] = 0; q[n++] = 1; q[n++] = 0; q[n++] = 1; /* A, IN */
+    s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) return 0;
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof to);
+    to.sin_len = sizeof to;
+    to.sin_family = AF_INET;
+    to.sin_port = htons(53);
+    to.sin_addr.s_addr = inet_addr(server);
+    u32 ip = 0;
+    if (net_sendto(sock, q, n, 0, (struct sockaddr *)&to, sizeof to) == n) {
+        net_fcntl(sock, F_SETFL, 4);
+        u64 start = gettime();
+        s32 got = -1;
+        while (ticks_to_millisecs(diff_ticks(start, gettime())) < 2000) {
+            got = net_recv(sock, a, sizeof a, 0);
+            if (got > 0) break;
+            usleep(10000);
+        }
+        if (got > 12 && a[0] == 0x57 && a[1] == 0x53 && (a[3] & 15) == 0) {
+            int answers = a[6] << 8 | a[7], at = n; /* answers follow our question */
+            for (int i = 0; i < answers && at + 12 <= got; i++) {
+                if ((a[at] & 0xc0) == 0xc0) at += 2;
+                else { while (at < got && a[at]) at += a[at] + 1; at++; }
+                if (at + 10 > got) break;
+                int type = a[at] << 8 | a[at + 1], len = a[at + 8] << 8 | a[at + 9];
+                at += 10;
+                if (type == 1 && len == 4 && at + 4 <= got) { memcpy(&ip, a + at, 4); break; }
+                at += len;
+            }
+        }
+    }
+    net_close(sock);
+    return ip;
+}
+
+static u32 resolve(const char *host)
+{
+    static char last[128];
+    static u32 last_ip;
+    if (last_ip && !strcmp(last, host)) return last_ip;
+    u32 ip = query(host, "1.1.1.1");
+    if (!ip) ip = query(host, "8.8.8.8");
+    if (ip) { snprintf(last, sizeof last, "%s", host); last_ip = ip; }
+    return ip;
+}
+
 int http_error; /* 1 DNS, 2 socket, 3 connect, 4 headers, 5 body; 0 ok */
 
 static int connect_host(const char *host, uint16_t port)
@@ -56,8 +120,9 @@ static int connect_host(const char *host, uint16_t port)
 
     if (!inet_aton(host, &sa.sin_addr)) {
         struct hostent *he = net_gethostbyname(host);
-        if (!he || !he->h_addr_list || !he->h_addr_list[0]) { http_error = 1; return -1; }
-        memcpy(&sa.sin_addr, he->h_addr_list[0], sizeof(sa.sin_addr));
+        if (he && he->h_addr_list && he->h_addr_list[0])
+            memcpy(&sa.sin_addr, he->h_addr_list[0], sizeof(sa.sin_addr));
+        else if (!(sa.sin_addr.s_addr = resolve(host))) { http_error = 1; return -1; }
     }
 
     int sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
