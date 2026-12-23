@@ -103,7 +103,21 @@ static u32 le16(const u8 *p) { return p[0] | p[1] << 8; }
 static u32 le32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
 
 /* Extracts a downloaded OSC zip under root, keeping its apps/<name>/ layout. */
-static int unzip(const char *zip, const char *root, const char *slug)
+static u32 crc32(const u8 *p, u32 n)
+{
+    static u32 table[256];
+    if (!table[1])
+        for (u32 i = 0; i < 256; i++) {
+            u32 c = i;
+            for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            table[i] = c;
+        }
+    u32 c = 0xFFFFFFFFu;
+    while (n--) c = table[(c ^ *p++) & 255] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+int homebrew_unzip(const char *zip, const char *root, const char *slug)
 {
     FILE *f = fopen(zip, "rb");
     if (!f) return -1;
@@ -125,7 +139,7 @@ static int unzip(const char *zip, const char *root, const char *slug)
     for (u32 k = 0; k < entries && !rc; k++) {
         const u8 *h = cd + at;
         if (at + 46 > cd_size || le32(h) != 0x02014b50) { rc = -1; break; }
-        u32 method = le16(h + 10), csize = le32(h + 20), usize = le32(h + 24);
+        u32 method = le16(h + 10), crc = le32(h + 16), csize = le32(h + 20), usize = le32(h + 24);
         u32 nlen = le16(h + 28), xlen = le16(h + 30), clen = le16(h + 32), local = le32(h + 42);
         char name[256];
         snprintf(name, sizeof name, "%.*s", (int)(nlen < 255 ? nlen : 255), (const char *)h + 46);
@@ -143,6 +157,7 @@ static int unzip(const char *zip, const char *root, const char *slug)
         if (!in || !data || fread(in, 1, csize, f) != csize) rc = -1;
         else if (method == 8 && stbi_zlib_decode_noheader_buffer((char *)data, usize, (const char *)in, csize) != (int)usize) rc = -1;
         else if (method != 0 && method != 8) rc = -1;
+        else if (crc32(data, usize) != crc) rc = -1; /* never write a damaged file */
         if (!rc) {
             mkdir_parents(dest);
             FILE *o = fopen(dest, "wb");
@@ -167,7 +182,7 @@ static int osc_install(const ws_homebrew_t *hb, const char *root, http_progress_
     mkdir_parents(zip);
     remove(zip);
     int rc = http_download(url, zip, 0, hb->archive_size, cb, user);
-    if (!rc) rc = unzip(zip, root, hb->name);
+    if (!rc) rc = homebrew_unzip(zip, root, hb->name);
     remove(zip);
     return rc;
 }

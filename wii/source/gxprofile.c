@@ -148,3 +148,73 @@ bool gx_set_server(const char *id, int mode)
         rename(old, path);
     return false;
 }
+
+/* ---- Back to Wii Store after a game ----------------------------------------------------
+   USB Loader GX can patch a game so that leaving it starts a channel ("Return to" in its
+   loader settings, saved as returnTo = <lower title ID in hex> in GXGlobal.cfg). The Wii
+   Store channel (00010001-WSTQ) starts Wii Store again, so pointing GX at it brings you back. */
+#include <ogc/es.h>
+#define WS_CHANNEL 0x0001000157535451ULL
+
+bool ws_channel_installed(void)
+{
+    u32 size = 0;
+    return ES_GetStoredTMDSize(WS_CHANNEL, &size) >= 0 && size > 0;
+}
+
+/* 1 when GX already returns to Wii Store, 0 when not, -1 when GX is not there. */
+int gx_return_state(void)
+{
+    char path[128], line[256];
+    snprintf(path, sizeof path, "%s/boot.dol", gx_root());
+    if (access(path, F_OK)) return -1;
+    snprintf(path, sizeof path, "%s/GXGlobal.cfg", gx_root());
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    int on = 0;
+    char value[32];
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, " returnTo = %31s", value) == 1) on = !strcasecmp(value, "57535451");
+    fclose(f);
+    return on;
+}
+
+/* Sets or clears GX's returnTo, keeping every other line; the old file stays as .ws-bak. */
+bool gx_set_return(bool on)
+{
+    char path[128], tmp[144], old[144], line[512];
+    snprintf(path, sizeof path, "%s/boot.dol", gx_root());
+    if (access(path, F_OK)) return false;
+    snprintf(path, sizeof path, "%s/GXGlobal.cfg", gx_root());
+    snprintf(tmp, sizeof tmp, "%s.ws-tmp", path);
+    snprintf(old, sizeof old, "%s.ws-bak", path);
+    FILE *src = fopen(path, "r"), *out = fopen(tmp, "w");
+    if (!out) {
+        if (src) fclose(src);
+        return false;
+    }
+    bool done = false;
+    while (src && fgets(line, sizeof line, src)) {
+        char key[16];
+        if (sscanf(line, " %15[A-Za-z]", key) == 1 && !strcmp(key, "returnTo")) {
+            if (!done) fprintf(out, "returnTo = %s\n", on ? "57535451" : "");
+            done = true;
+            continue;
+        }
+        fputs(line, out);
+        size_t n = strlen(line);
+        if (n && line[n - 1] != '\n') fputc('\n', out);
+    }
+    if (!done) fprintf(out, "returnTo = %s\n", on ? "57535451" : "");
+    bool ok = !ferror(out) && (!src || !ferror(src));
+    if (src) fclose(src);
+    if (fclose(out)) ok = false;
+    if (!ok) { remove(tmp); return false; }
+    if (src) {
+        remove(old);
+        if (rename(path, old)) { remove(tmp); return false; }
+    }
+    if (!rename(tmp, path)) return true;
+    if (src) rename(old, path);
+    return false;
+}

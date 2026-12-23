@@ -200,3 +200,11 @@ void stats_sync(const char *server)
     http_post(url, body, &r);
     http_response_free(&r);
 }
+
+ws_stat_t *stats_latest(void)
+{
+    ws_stat_t *best = NULL;
+    for (int i = 0; i < count; i++)
+        if (games[i].sessions && games[i].last && (!best || games[i].last > best->last)) best = &games[i];
+    return best;
+}

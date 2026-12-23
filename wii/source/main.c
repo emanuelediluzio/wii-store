@@ -28,6 +28,8 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <ogc/lwp_watchdog.h>
+#include "update.h"
+#include "version.h"
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -436,8 +438,13 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
 }
 
 static bool net_ready;
+static volatile bool bg_net_trying;
 static bool ensure_net(void)
 {
+    for (int t = 0; bg_net_trying; t++) {
+        ui_poll_button();
+        ui_loading("Network", "Connecting to the network...", t);
+    }
     if (!net_ready) {
         ui_message("Connecting to the network...");
         net_ready = http_init() == 0;
@@ -446,6 +453,7 @@ static bool ensure_net(void)
 }
 
 static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t **out, int *out_count);
+static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 static ws_hb_catalog_t *shop_hb;
 static int by_release(const void *p, const void *q)
@@ -717,17 +725,7 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
         ui_message("%s", open_gx(dev));
         ui_wait_button();
     } else if (act == 6) {
-        if (!strcmp(cur.platform, "wii"))
-            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
-        else if (!strcmp(cur.platform, "gamecube"))
-            ensure_loader(cfg, dev, "nintendont", "Nintendont");
-        if (cur.id[0]) {
-            stats_started(cur.id, cur.name, cur.platform);
-            ui_friends_announce(cfg, cur.name);
-        }
-        ui_message("Starting %s...", cur.name);
-        ui_message("%s", play_installed(&cur, dev));
-        ui_wait_button();
+        play_item(cfg, dev, cur);
     } else if (act == 1 && cur.id[0]) {
         ui_message("Updating cover...");
         if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
@@ -758,6 +756,170 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
     }
 }
 
+/* ---- Home: continue playing, friends and updates ------------------------------------ */
+
+static ws_home_t home;
+static ws_friends_status_t home_slots[2];
+static volatile bool home_active, bg_busy, bg_stop;
+static volatile bool bg_kick; /* ask for a fresh friends summary now */
+static char self_root[16] = "sd:/";
+
+static void *home_job(void *arg)
+{
+    (void)arg;
+    bool checked = false;
+    int slot = 0;
+    u64 next = 0;
+    while (!bg_stop) {
+        if (!home_active) { usleep(100000); continue; }
+        bg_busy = true;
+        if (!net_ready) {
+            bg_net_trying = true;
+            net_ready = http_init() == 0;
+            bg_net_trying = false;
+        }
+        if (net_ready && home_active && !checked) {
+            char v[24];
+            unsigned size;
+            if (update_check(v, sizeof v, &size)) snprintf((char *)home.update, sizeof home.update, "%s", v);
+            checked = true;
+        }
+        if (net_ready && home_active && home.profile && (bg_kick || gettime() >= next)) {
+            bg_kick = false;
+            ui_friends_status(&home_slots[slot]);
+            home.friends = &home_slots[slot];
+            slot ^= 1;
+            next = gettime() + secs_to_ticks(25);
+        }
+        bg_busy = false;
+        for (int i = 0; i < 5 && home_active && !bg_kick; i++) usleep(100000);
+    }
+    return NULL;
+}
+
+/* Network calls are not shared between threads: park the home thread before acting. */
+static void home_pause(void)
+{
+    home_active = false;
+    for (int t = 0; bg_busy; t++) {
+        ui_poll_button();
+        ui_loading("Home", "One moment...", t);
+    }
+}
+
+static void home_start(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    static u8 stack[64 * 1024] ATTRIBUTE_ALIGN(32);
+    static lwp_t th = LWP_THREAD_NULL;
+    home.profile = ui_profile_ready(cfg);
+    home.last = stats_latest();
+    covers_open(dev->root);
+    if (th == LWP_THREAD_NULL && LWP_CreateThread(&th, home_job, NULL, stack, sizeof stack, 20) < 0)
+        th = LWP_THREAD_NULL;
+    home_active = true;
+}
+
+/* With the Wii Store channel installed, offer once to come back here after Wii games. */
+static void ask_return_to(void)
+{
+    if (!ws_channel_installed() || gx_return_state() != 0) return;
+    char path[64], answer[8] = "";
+    snprintf(path, sizeof path, "%sapps/wii-store/return.txt", self_root);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (!fgets(answer, sizeof answer, f)) answer[0] = 0;
+        fclose(f);
+    }
+    if (!strncmp(answer, "no", 2)) return;
+    bool yes = !strncmp(answer, "yes", 3);
+    if (!yes) {
+        ui_message("Come back to Wii Store after the game?\n\nWhen you leave a Wii game, USB Loader GX\nwill start the Wii Store channel.\n\nA: yes   B: no, go to the Wii Menu");
+        yes = ui_wait_button() == BTN_A;
+        if ((f = fopen(path, "w"))) {
+            fputs(yes ? "yes\n" : "no\n", f);
+            fclose(f);
+        }
+    }
+    if (yes && !gx_set_return(true)) {
+        ui_message("Could not change the USB Loader GX settings.\nThe game starts as usual.");
+        ui_wait_button();
+    }
+}
+
+/* Starts a game straight away, the same way the game page's Play does. */
+static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur)
+{
+    if (disc_item(&cur)) {
+        if (!strcmp(cur.platform, "discgc")) ensure_loader(cfg, dev, "nintendont", "Nintendont");
+        stats_started(cur.id, cur.name, cur.platform);
+        ui_friends_announce(cfg, cur.name);
+        ui_message("Starting %s...", cur.name);
+        ui_message("%s", play_disc(&cur, dev));
+        ui_wait_button();
+        return;
+    }
+    if (!strcmp(cur.platform, "wii")) {
+        ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+        ask_return_to();
+    } else if (!strcmp(cur.platform, "gamecube")) ensure_loader(cfg, dev, "nintendont", "Nintendont");
+    if (cur.id[0]) {
+        stats_started(cur.id, cur.name, cur.platform);
+        ui_friends_announce(cfg, cur.name);
+    }
+    ui_message("Starting %s...", cur.name);
+    ui_message("%s", play_installed(&cur, dev));
+    ui_wait_button();
+}
+
+static void continue_playing(const ws_config_t *cfg, ws_storage_t *dev, const ws_stat_t *last)
+{
+    ws_installed_t *items;
+    int count;
+    if (!load_library(dev, "Continue playing", &items, &count)) return;
+    int found = -1;
+    for (int i = 0; i < count && found < 0; i++)
+        if (!strcmp(items[i].id, last->id)) found = i;
+    if (found < 0) {
+        free(items);
+        ui_message("%s is not on %s\nor in the disc drive.", last->title[0] ? last->title : last->id, dev->name);
+        ui_wait_button();
+        return;
+    }
+    ws_installed_t cur = items[found];
+    free(items);
+    play_item(cfg, dev, cur);
+}
+
+static void run_update(void)
+{
+    char v[24];
+    snprintf(v, sizeof v, "%s", (const char *)home.update);
+    ui_message("Wii Store %s is available. You have %s.\n\nA: update now   B: later", v, WS_VERSION);
+    if (ui_wait_button() != BTN_A) return;
+    if (!ensure_net()) return;
+    char again[24];
+    unsigned size = 0;
+    if (!update_check(again, sizeof again, &size)) {
+        ui_message("The update is not reachable right now.\nTry again later.");
+        ui_wait_button();
+        return;
+    }
+    int rc = update_install(self_root, size, ui_progress, (void *)"Updating Wii Store");
+    if (rc) {
+        ui_message(rc == -2 ? "Update cancelled. Nothing was changed."
+                            : "The update failed. Nothing was changed.\nTry again later.");
+        ui_wait_button();
+        return;
+    }
+    home.update[0] = 0;
+    ui_message("Wii Store %s is installed.\n\nPress A to restart it now.", again);
+    ui_wait_button();
+    char path[64];
+    snprintf(path, sizeof path, "%sapps/wii-store/boot.dol", self_root);
+    ui_message("%s", play_restart(path));
+    ui_wait_button();
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
@@ -781,6 +943,7 @@ int main(int argc, char **argv)
 {
     ui_init();
     dbg_init(argc, argv);
+    if (argc > 0 && argv[0] && !strncmp(argv[0], "usb:/", 5)) strcpy(self_root, "usb:/");
     ui_splash("Starting Wii Store", 0, 70);
     music_start();
     ui_splash("Checking SD and USB", 70, 110);
@@ -819,7 +982,22 @@ int main(int argc, char **argv)
                                   "Connect a computer", "Storage"};
             int k;
             bool paired = false;
-            while ((k = ui_select_offline(dev, opts, 6)) >= 0 && k <= 4) {
+            static int home_sel = 0;
+            for (;;) {
+                home_start(&cfg, dev);
+                k = ui_home(dev, opts, 6, &home, &home_sel);
+                home_pause();
+                if (k == 5) k = -2;
+                if (k < 0) break;
+                if (k == 10) { continue_playing(&cfg, dev, home.last); continue; }
+                if (k == 12) { run_update(); continue; }
+                if (k == 13) {
+                    ui_profile(dev, !home.profile);
+                    bg_kick = true;
+                    continue;
+                }
+                if (k == 11) k = 3;
+                if (k == 3) bg_kick = true;
                 if (k == 4) {
                     if ((paired = pair_computer(&cfg, dev))) break;
                     continue;
@@ -877,6 +1055,8 @@ int main(int argc, char **argv)
     }
 
 out:
+    home_pause();
+    bg_stop = true;
     music_stop();
     artwork_shutdown();
     storage_shutdown();

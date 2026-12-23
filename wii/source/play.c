@@ -153,6 +153,8 @@ static const char *boot_nintendont(const char *game_path, const char *id, bool u
     return boot_dol(path, &cfg, sizeof cfg);
 }
 
+const char *play_restart(const char *path) { return boot_dol(path, NULL, 0); }
+
 const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
 {
     if (!strcmp(disc->platform, "discgc"))
