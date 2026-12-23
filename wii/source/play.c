@@ -98,6 +98,10 @@ static const char *boot_dol(const char *path, const void *tail, int tail_len)
     storage_shutdown();
     net_deinit();
     WPAD_Shutdown();
+    /* Start the next loader on a fresh IOS, as the Homebrew Channel does: otherwise
+       USB Loader GX finds the USB port still held and waits for it in vain. */
+    USB_Deinitialize();
+    IOS_ReloadIOS(IOS_GetVersion());
     GX_DrawDone();
     VIDEO_SetBlack(true);
     VIDEO_Flush();
@@ -157,6 +161,10 @@ const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
     storage_shutdown();
     net_deinit();
     WPAD_Shutdown();
+    /* Start the next loader on a fresh IOS, as the Homebrew Channel does: otherwise
+       USB Loader GX finds the USB port still held and waits for it in vain. */
+    USB_Deinitialize();
+    IOS_ReloadIOS(IOS_GetVersion());
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
     return "Could not return to the Wii Menu.";
 }
