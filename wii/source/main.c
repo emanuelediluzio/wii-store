@@ -786,10 +786,13 @@ static void *home_job(void *arg)
         }
         if (net_ready && home_active && home.profile && (bg_kick || gettime() >= next)) {
             bg_kick = false;
-            ui_friends_status(&home_slots[slot]);
-            home.friends = &home_slots[slot];
-            slot ^= 1;
-            next = gettime() + secs_to_ticks(25);
+            int rc = ui_friends_status(&home_slots[slot]);
+            /* Keep the last good news on screen when one request fails, and retry soon. */
+            if (rc == 0 || !home.friends || home_slots[slot].taken) {
+                home.friends = &home_slots[slot];
+                slot ^= 1;
+            }
+            next = gettime() + secs_to_ticks(rc == 0 ? 25 : 5);
         }
         bg_busy = false;
         for (int i = 0; i < 5 && home_active && !bg_kick; i++) usleep(100000);
