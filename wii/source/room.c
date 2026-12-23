@@ -279,21 +279,34 @@ static void *serve(void *arg)
     return NULL;
 }
 
+static int failed;
+int room_error(void) { return failed; }
+
 bool room_host_start(void)
 {
     if (running) return true;
+    char ip_text[16] = "";
     u32 ip = net_gethostip();
-    if (!ip) return false;
-    struct in_addr a = {ip};
-    snprintf(address, sizeof address, "%s", inet_ntoa(a));
+    if (ip) {
+        struct in_addr a = {ip};
+        snprintf(address, sizeof address, "%s", inet_ntoa(a));
+    } else if (if_config(ip_text, NULL, NULL, true, 3) >= 0 && *ip_text) {
+        snprintf(address, sizeof address, "%s", ip_text);
+        ip = inet_addr(ip_text);
+    } else {
+        failed = 1;
+        return false;
+    }
     s32 s = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (s < 0) return false;
+    if (s < 0) { failed = 2; return false; }
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof sa);
     sa.sin_family = AF_INET;
     sa.sin_port = htons(8090);
     sa.sin_addr.s_addr = INADDR_ANY;
-    if (net_bind(s, (struct sockaddr *)&sa, sizeof sa) < 0 || net_listen(s, 4) < 0) {
+    s32 rc = net_bind(s, (struct sockaddr *)&sa, sizeof sa);
+    if (rc < 0 || (rc = net_listen(s, 4)) < 0) {
+        failed = rc < -99 ? 3 : 300 - rc;
         net_close(s);
         return false;
     }
@@ -303,6 +316,7 @@ bool room_host_start(void)
     if (lock == LWP_MUTEX_NULL) LWP_MutexInit(&lock, false);
     running = true;
     if (LWP_CreateThread(&thread, serve, (void *)(intptr_t)s, stack, sizeof stack, 60) < 0) {
+        failed = 4;
         running = false;
         net_close(s);
         return false;

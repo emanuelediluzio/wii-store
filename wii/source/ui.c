@@ -845,7 +845,7 @@ static int ui_rate(const char *title, int current)
         }
         const char *words[] = {"", "Not for me", "It was OK", "Good", "Great", "A favorite"};
         center(320, 296, 21, BLUE, words[sel], 400);
-        center(320, 336, 15, MUTED, "Ratings stay on your Wii and your computer. They pick games for you in the shop.", 560);
+        center(320, 336, 15, MUTED, "Your ratings pick games for you in the shop.", 560);
         foot();
         badge(43, 439, "A", "Save");
         badge(250, 439, "-", "Remove");
@@ -1563,7 +1563,7 @@ static bool choose_room(const ws_config_t *cfg, const ws_storage_t *dev)
     }
     if (act == 1) {
         if (!room_host_start()) {
-            ui_message("Could not open a room on this Wii.\nCheck the Internet settings.");
+            ui_message("Could not open a room on this Wii (code %d).\nCheck the Internet settings.", room_error());
             ui_wait_button();
             return false;
         }
