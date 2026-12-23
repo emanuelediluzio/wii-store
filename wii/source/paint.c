@@ -4,7 +4,7 @@
 #include <string.h>
 #include <wiiuse/wpad.h>
 
-#define SAFE_X 13.3f
+#define SAFE_X 0.f
 #define SAFE_Y 20.9f
 
 __asm__(".pushsection .rodata\n.balign 32\n.global atlas\natlas:\n.incbin "
@@ -53,7 +53,7 @@ void paint_init(void)
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
     GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
     Mtx44 projection;
-    /* Keep the 640x480 layout inside the TV safe area: shrink it 8% vertically, 4% across. */
+    /* Keep the 640x480 layout inside the TV safe area: shrink it 8% vertically (TVs crop top and bottom). */
     guOrtho(projection, -SAFE_Y, 480 + SAFE_Y, -SAFE_X, 640 + SAFE_X, 0, 10);
     GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
     Mtx model;
