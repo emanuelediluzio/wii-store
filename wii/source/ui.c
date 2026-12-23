@@ -670,6 +670,35 @@ bool ui_input_text(const char *prompt, char *buf, int max_len)
     }
 }
 
+/* 11x11 star drawn with runs of boxes, like the avatars. */
+static const char *star_px = "00000100000"
+                             "00001110000"
+                             "00001110000"
+                             "00011111000"
+                             "11111111111"
+                             "01111111110"
+                             "00111111100"
+                             "00111111100"
+                             "01111011110"
+                             "01110001110"
+                             "11000000011";
+static void star(float x, float y, float size, bool on)
+{
+    float c = size / 11.f;
+    for (int row = 0; row < 11; row++)
+        for (int col = 0; col < 11;) {
+            if (star_px[row * 11 + col] != '1') { col++; continue; }
+            int run = 1;
+            while (col + run < 11 && star_px[row * 11 + col + run] == '1') run++;
+            box(x + col * c, y + row * c, run * c + .5f, c + .5f, 0, on ? 0xffb81cff : 0xc6d6e6ff);
+            col += run;
+        }
+}
+static void stars(float x, float y, float size, int rating)
+{
+    for (int i = 0; i < 5; i++) star(x + i * size * 1.25f, y, size, i < rating);
+}
+
 static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installed_t *items,
                 int count, int sel, const ws_storage_t *dev, const char *filter)
 {
@@ -790,35 +819,6 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev, const char *
         badge(471, 439, "A", "Install");
         present();
     }
-}
-
-/* 11x11 star drawn with runs of boxes, like the avatars. */
-static const char *star_px = "00000100000"
-                             "00001110000"
-                             "00001110000"
-                             "00011111000"
-                             "11111111111"
-                             "01111111110"
-                             "00111111100"
-                             "00111111100"
-                             "01111011110"
-                             "01110001110"
-                             "11000000011";
-static void star(float x, float y, float size, bool on)
-{
-    float c = size / 11.f;
-    for (int row = 0; row < 11; row++)
-        for (int col = 0; col < 11;) {
-            if (star_px[row * 11 + col] != '1') { col++; continue; }
-            int run = 1;
-            while (col + run < 11 && star_px[row * 11 + col + run] == '1') run++;
-            box(x + col * c, y + row * c, run * c + .5f, c + .5f, 0, on ? 0xffb81cff : 0xc6d6e6ff);
-            col += run;
-        }
-}
-static void stars(float x, float y, float size, int rating)
-{
-    for (int i = 0; i < 5; i++) star(x + i * size * 1.25f, y, size, i < rating);
 }
 
 static int ui_rate(const char *title, int current)
