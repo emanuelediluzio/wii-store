@@ -1,5 +1,7 @@
 #ifndef WS_HTTP_H
 #define WS_HTTP_H
+/* Why the last request failed: 1 DNS, 2 socket, 3 connect, 4 headers, 5 body. */
+extern int http_error;
 
 #include <stddef.h>
 #include <stdint.h>

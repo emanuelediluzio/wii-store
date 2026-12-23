@@ -41,6 +41,8 @@ static int parse_url(const char *url, char *host, size_t host_sz,
     return 0;
 }
 
+int http_error; /* 1 DNS, 2 socket, 3 connect, 4 headers, 5 body; 0 ok */
+
 static int connect_host(const char *host, uint16_t port)
 {
     struct sockaddr_in sa;
@@ -50,13 +52,14 @@ static int connect_host(const char *host, uint16_t port)
 
     if (!inet_aton(host, &sa.sin_addr)) {
         struct hostent *he = net_gethostbyname(host);
-        if (!he || !he->h_addr_list || !he->h_addr_list[0]) return -1;
+        if (!he || !he->h_addr_list || !he->h_addr_list[0]) { http_error = 1; return -1; }
         memcpy(&sa.sin_addr, he->h_addr_list[0], sizeof(sa.sin_addr));
     }
 
     int sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (sock < 0) return -1;
+    if (sock < 0) { http_error = 2; return -1; }
     if (net_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+        http_error = 3;
         net_close(sock);
         return -1;
     }
@@ -156,6 +159,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     int64_t content_len = -1;
     if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len,
                      &out->status, &content_len) != 0) {
+        http_error = 4;
         free(hdr);
         net_close(sock);
         return -1;
@@ -190,7 +194,8 @@ static int http_request(const char *method, const char *url, const char *req_bod
     }
 
     net_close(sock);
-    if (content_len >= 0 && total != (size_t)content_len) { free(body); return -1; }
+    if (content_len >= 0 && total != (size_t)content_len) { http_error = 5; free(body); return -1; }
+    http_error = 0;
     body[total] = '\0';
     out->body = body;
     out->body_len = total;

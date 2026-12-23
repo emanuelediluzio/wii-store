@@ -267,7 +267,10 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
     ws_hb_catalog_t hb;
     ui_message("Loading Open Shop Channel...");
     if (homebrew_fetch(cfg->server, query, cat_filter, &hb) != 0) {
-        ui_message("Failed to load Open Shop Channel catalog.");
+        ui_message("Could not load Open Shop Channel (error %d).\n%s", http_error,
+                   http_error == 1 ? "The Wii cannot look up hbb1.oscwii.org: check DNS in Internet settings."
+                   : http_error == 3 ? "The Wii cannot reach the Internet from this network."
+                   : "Try again in a moment.");
         ui_wait_button();
         return;
     }
