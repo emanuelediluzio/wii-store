@@ -71,10 +71,18 @@ static void back_to_menu(const char *why)
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
 }
 
+#ifdef FWD_DEBUG
+#define STEP(...) do { char m[160]; snprintf(m, sizeof m, __VA_ARGS__); show(m); SYS_Report("fwd: %s\n", m); } while (0)
+#else
+#define STEP(...) do { } while (0)
+#endif
+
 int main(void)
 {
+    STEP("    start");
     static const char *paths[] = {"sd:/apps/wii-store/boot.dol", "usb:/apps/wii-store/boot.dol"};
     bool sd = fatMountSimple("sd", &__io_wiisd);
+    STEP("    sd %d", sd);
     const char *path = sd && !access(paths[0], F_OK) ? paths[0] : NULL;
     bool usb = false;
     if (!path) {
@@ -85,6 +93,7 @@ int main(void)
         }
         if (usb && !access(paths[1], F_OK)) path = paths[1];
     }
+    STEP("    path %s", path ? path : "none");
     if (!path) back_to_menu("    Wii Store is not on the SD card or USB drive.\n\n"
                             "    Copy the apps/wii-store folder from the Wii Store\n"
                             "    Homebrew ZIP to the root of your SD card or USB drive.");
@@ -117,6 +126,7 @@ int main(void)
     DCFlushRange(image, top - image);
     ICInvalidateRange(stub, 512);
 
+    STEP("    jumping, %ld bytes", len);
     if (sd) fatUnmount("sd:");
     if (usb) fatUnmount("usb:");
     __io_wiisd.shutdown();

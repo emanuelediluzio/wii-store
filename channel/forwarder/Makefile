@@ -8,7 +8,7 @@ include $(DEVKITPPC)/wii_rules
 TARGET   := forwarder
 BUILD    := build
 SOURCES  := source
-CFLAGS   = -O2 -Wall $(MACHDEP) $(INCLUDE)
+CFLAGS   = -O2 -Wall $(MACHDEP) $(INCLUDE) $(EXTRA_CFLAGS)
 LDFLAGS  = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 LIBS     := -lfat -lwiiuse -lbte -logc -lm
 LIBDIRS  := $(PORTLIBS)
