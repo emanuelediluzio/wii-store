@@ -1,3 +1,4 @@
+#include <network.h>
 #include "music.h"
 #include <gccore.h>
 #include <ogc/ipc.h>
@@ -95,6 +96,7 @@ static const char *boot_dol(const char *path, const void *tail, int tail_len)
     music_stop();
     artwork_shutdown();
     storage_shutdown();
+    net_deinit();
     WPAD_Shutdown();
     GX_DrawDone();
     VIDEO_SetBlack(true);
@@ -153,6 +155,7 @@ const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
     music_stop();
     artwork_shutdown();
     storage_shutdown();
+    net_deinit();
     WPAD_Shutdown();
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
     return "Could not return to the Wii Menu.";

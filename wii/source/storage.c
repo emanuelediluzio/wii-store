@@ -52,8 +52,11 @@ void storage_refresh_free(ws_storage_t *dev)
 
 void storage_shutdown(void)
 {
-    for (int i = 0; i < DEV_COUNT; i++)
+    /* Unmount and release the drives, or the next loader finds the USB port busy. */
+    for (int i = 0; i < DEV_COUNT; i++) {
         fatUnmount(names[i]);
+        iface[i]->shutdown();
+    }
 }
 
 void storage_sanitize(const char *in, char *out, int out_len)
