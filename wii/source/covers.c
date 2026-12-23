@@ -168,7 +168,7 @@ void covers_open(const char *r)
     }
 }
 
-GXTexObj *cover(const char *id)
+GXTexObj *box_cover(const char *id)
 {
     if (!id || strlen(id) != 6 || worker == LWP_THREAD_NULL) return NULL;
     int pick = -1, old = -1;

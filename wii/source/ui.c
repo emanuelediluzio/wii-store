@@ -877,7 +877,7 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
                 float out = fabsf(f) < .5f ? 38 + 6 * sinf(t * .05f) : 22;
                 scene_disc(x, 196, z - 4, yaw, out, t * 3, w * .44f);
             }
-            scene_box(it->id[0] ? cover(it->id) : NULL, x, 196, z, yaw, w, h, gc ? 14 : 20,
+            scene_box(it->id[0] ? box_cover(it->id) : NULL, x, 196, z, yaw, w, h, gc ? 14 : 20,
                       gc ? 0x2b2d33ff : app ? 0x9fb6cbff : 0xf4f6f8ff,
                       app ? 0xdbe9f5ff : gc ? 0x6b5fb0ff : 0x3a8fdcff, light);
         }
@@ -885,7 +885,7 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
         /* Placeholder titles on boxes without a cover yet. */
         for (int k = 0; k < n; k++) {
             int i = order[k];
-            if (fabsf(i - flow_pos) > .5f || (items[i].id[0] && cover(items[i].id))) continue;
+            if (fabsf(i - flow_pos) > .5f || (items[i].id[0] && box_cover(items[i].id))) continue;
             center(320, 170, 17, WHITE, items[i].name, 150);
         }
         if (count) {

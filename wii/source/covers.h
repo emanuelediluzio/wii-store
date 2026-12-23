@@ -9,5 +9,5 @@
 
 void covers_open(const char *root);
 /* The cover texture of a game ID, or NULL while it loads or when none exists. */
-GXTexObj *cover(const char *id);
+GXTexObj *box_cover(const char *id);
 void covers_close(void);
