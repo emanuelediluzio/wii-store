@@ -1602,7 +1602,10 @@ static const char *peer_of(const line_t *l, const char *me)
 }
 
 /* Profile kept on the SD card so the Wii remembers who you are. */
-static char my_nick[17], my_bio[41], my_id[33], my_join[40], room_url[200];
+static char my_nick[17], my_bio[41], my_id[33], my_join[40], room_url[200], my_code[20];
+/* Friends everywhere: the Wii Store friends service (Cloudflare, plain HTTP for the Wii). */
+#define FRIENDS_URL "http://wiistore-friends.emanuelediluzio0.workers.dev/v1/friends"
+static bool room_global;
 static int my_avatar;
 static bool profile_loaded, room_local_host;
 static const char *profile_path(void)
@@ -1703,6 +1706,7 @@ static bool choose_room(const ws_config_t *cfg, const ws_storage_t *dev)
 {
     const char *opts[4];
     int acts[4], n = 0;
+    opts[n] = "Friends everywhere (friend code)"; acts[n++] = 4;
     if (cfg->server[0] && cfg->chat_id[0]) { opts[n] = "Room on my computer"; acts[n++] = 0; }
     opts[n] = room_hosting() ? "My room on this Wii" : "Host a room on this Wii"; acts[n++] = 1;
     opts[n] = "Join a friend's room"; acts[n++] = 2;
@@ -1710,6 +1714,11 @@ static bool choose_room(const ws_config_t *cfg, const ws_storage_t *dev)
     int k = menu("Friends", dev, opts, n, 0, false);
     int act = k < 0 ? 3 : acts[k];
     room_local_host = false;
+    room_global = act == 4;
+    if (act == 4) {
+        snprintf(room_url, sizeof room_url, "%s", FRIENDS_URL);
+        return true;
+    }
     if (act == 0) {
         snprintf(room_url, sizeof room_url, "%s/api/v1/friends", cfg->server);
         return true;
@@ -1766,6 +1775,20 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
         if (rc || res.status != 200 || !res.body || res.body_len > 32768) {
             int st = res.status;
             http_response_free(&res);
+            if (st == 404 && !strcmp(op, "add")) {
+                ui_message("No one has the friend code %s.", value);
+                ui_wait_button();
+                op = "poll"; value[0] = 0;
+                continue;
+            }
+            if (st == 409 || (st == 400 && !strcmp(op, "poll"))) {
+                /* Nicknames are unique: ask for another one and try again. */
+                if (!ui_input_text(st == 409 ? "Nickname taken: choose another" : "Nickname: 2-16 letters or digits", nick, 17))
+                    return;
+                profile_save();
+                op = "poll"; value[0] = 0;
+                continue;
+            }
             if (st == 404 && view == PRIVATE) {
                 ui_message("%s has left the room.", peer);
                 ui_wait_button();
@@ -1797,7 +1820,9 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 *sep = 0;
                 line = sep + 1;
             }
-            if (n == 6 && *f[0] == 'P' && np < MAX_PEOPLE)
+            if (n == 2 && *f[0] == 'C')
+                snprintf(my_code, sizeof my_code, "%s", f[1]);
+            else if (n == 6 && *f[0] == 'P' && np < MAX_PEOPLE)
                 people[np++] = (person_t){f[1], f[4], f[5], *f[2] == '1', *f[3] == '1'};
             else if (n == 5 && *f[0] == 'M' && nl < MAX_LINES)
                 lines[nl++] = (line_t){f[1], f[2], f[4], !strcmp(f[3], "invite"), !strcmp(f[3], "play")};
@@ -1829,12 +1854,12 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 if (hover >= 0) psel = hover;
             }
             if (b == BTN_HOME) { leave = true; break; }
-            if (b == BTN_B || (b == BTN_A && hit(490, 420, 150, 60))) {
+            if (b == BTN_B || (b == BTN_A && hit(512, 420, 128, 60))) {
                 if (view == PRIVATE) { view = PEOPLE; scroll = 0; refresh = true; break; }
                 leave = true;
                 break;
             }
-            if (b == BTN_1 || (b == BTN_A && hit(128, 420, 124, 60))) {
+            if (b == BTN_1 || (b == BTN_A && hit(108, 420, 98, 60))) {
                 view = view == ROOM ? PEOPLE : ROOM;
                 scroll = 0;
                 refresh = true;
@@ -1860,7 +1885,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 if (b == BTN_UP && scroll < maxscroll) scroll++;
                 if (b == BTN_DOWN && scroll > 0) scroll--;
             }
-            if (b == BTN_2 || (b == BTN_A && hit(252, 420, 118, 60))) {
+            if (b == BTN_2 || (b == BTN_A && hit(206, 420, 98, 60))) {
                 const char *opts[] = {"Nickname", "About me", "Picture", "Back"};
                 int a = menu("My profile", dev, opts, 4, 0, false);
                 if (a == 0) ui_input_text("Nickname", nick, 17);
@@ -1870,8 +1895,17 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 refresh = true;
                 break;
             }
-            bool invite = view != PEOPLE && (b == BTN_PLUS || (b == BTN_A && hit(370, 420, 120, 60)));
-            if (view != PEOPLE && (invite || (b == BTN_A && (!pointing() || hit(12, 420, 116, 60))))) {
+            if (room_global && (b == BTN_MINUS || (b == BTN_A && hit(418, 420, 92, 60)))) {
+                char code[20] = "";
+                if (ui_input_text("Friend code, e.g. 1234-5678-9012", code, sizeof code) && *code) {
+                    snprintf(value, sizeof value, "%s", code);
+                    op = "add";
+                }
+                refresh = true;
+                break;
+            }
+            bool invite = view != PEOPLE && (b == BTN_PLUS || (b == BTN_A && hit(310, 420, 108, 60)));
+            if (view != PEOPLE && (invite || (b == BTN_A && (!pointing() || hit(12, 420, 96, 60))))) {
                 char text[73] = "";
                 if (ui_input_text(invite ? "Game and friend code" : "Write a message", text, sizeof text) &&
                     *text) {
@@ -1898,18 +1932,27 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 label(332, 64, 16, INK, peer, 170);
                 label(500, 64, 14, MUTED, "Only you two", 110);
             } else if (view == ROOM) {
-                if (room_local_host) {
+                if (room_global && my_code[0]) {
+                    char where[80];
+                    snprintf(where, sizeof where, "Your friend code: %s", my_code);
+                    label(250, 64, 15, BLUE, where, 350);
+                } else if (room_local_host) {
                     char where[80];
                     snprintf(where, sizeof where, "Your room: %s   code %s", room_address(), room_code());
                     label(250, 64, 15, BLUE, where, 350);
                 } else
                     label(250, 64, 15, MUTED, "Everyone in the room   /   Up, Down: scroll", 350);
+            } else if (room_global && my_code[0]) {
+                char where[80];
+                snprintf(where, sizeof where, "Your friend code: %s", my_code);
+                label(250, 64, 15, BLUE, where, 350);
             } else {
                 label(250, 64, 15, MUTED, "A: private chat   /   +: favorite", 350);
             }
 
             if (view == PEOPLE) {
-                if (!nf) center(320, 218, 21, MUTED, "Nobody else here yet. Share your invitation.", 520);
+                if (!nf) center(320, 218, 21, MUTED, room_global ? "No friends yet. Press - and type a friend code."
+                                                                : "Nobody else here yet. Share your invitation.", 520);
                 int top = psel / 5 * 5;
                 for (int i = top; i < nf && i < top + 5; i++) {
                     person_t *p = friends[i];
@@ -1973,13 +2016,14 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             }
             foot();
             if (view == PEOPLE)
-                badge(30, 439, "A", "Chat");
+                badge(22, 439, "A", "Chat");
             else
-                badge(30, 439, "A", "Write");
-            badge(138, 439, "1", view == ROOM ? "Friends" : "Room");
-            badge(262, 439, "2", "Profile");
-            badge(380, 439, "+", view == PEOPLE ? "Favorite" : "Invite");
-            badge(500, 439, "B", view == PRIVATE ? "Back" : "Leave");
+                badge(22, 439, "A", "Write");
+            badge(116, 439, "1", view == ROOM ? "Friends" : "Room");
+            badge(212, 439, "2", "Profile");
+            badge(310, 439, "+", view == PEOPLE ? "Favorite" : "Invite");
+            if (room_global) badge(418, 439, "-", "Add friend");
+            badge(520, 439, "B", view == PRIVATE ? "Back" : "Leave");
             present();
         }
         http_response_free(&res);
