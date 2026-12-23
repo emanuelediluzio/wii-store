@@ -356,12 +356,13 @@ static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)
     ui_wait_button();
 }
 
+/* Games by title, apps after them. */
 static int largest_first(const void *p, const void *q)
 {
     const ws_installed_t *a = p, *b = q;
-    if (a->size_bytes == b->size_bytes)
-        return strcmp(a->name, b->name);
-    return a->size_bytes > b->size_bytes ? -1 : 1;
+    int app_a = !strcmp(a->platform, "app"), app_b = !strcmp(b->platform, "app");
+    if (app_a != app_b) return app_a - app_b;
+    return strcasecmp(a->name, b->name);
 }
 
 
@@ -464,6 +465,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         sel = idx;
         ws_installed_t cur = items[idx];
         free(items);
+        if (!cur.size_bytes && !disc_item(&cur)) cur.size_bytes = storage_dir_size(cur.path);
 
         if (disc_item(&cur)) {
             int page = ui_game_page(&cur, true);

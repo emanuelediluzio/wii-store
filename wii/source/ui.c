@@ -800,7 +800,7 @@ static void flow_place(float f, float *x, float *z, float *yaw)
     float a = fabsf(f), k = f < 0 ? -1 : 1;
     if (a < 1) {
         *x = 320 + f * 160;
-        *z = 110 - 150 * a;
+        *z = 80 - 120 * a;
         *yaw = -f * 68;
     } else {
         *x = 320 + k * (160 + (a - 1) * 56);
@@ -824,7 +824,7 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
             if (fabsf(f) > 4.5f) continue;
             flow_place(f, &x, &z, &yaw);
             float w = fabsf(f) < .5f ? 170 : 60;
-            if (hit(x - w / 2, 92, w, 236) && (hover < 0 || fabsf(f) < fabsf(hover - flow_pos)))
+            if (hit(x - w / 2, 105, w, 222) && (hover < 0 || fabsf(f) < fabsf(hover - flow_pos)))
                 hover = i;
         }
         if (b == BTN_HOME) return -1;
@@ -870,14 +870,14 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
             flow_place(f, &x, &z, &yaw);
             bool gc = !strcmp(it->platform, "gamecube") || !strcmp(it->platform, "discgc");
             bool app = !strcmp(it->platform, "app");
-            float w = 140, h = 196;
+            float w = 133, h = 186;
             float light = 1 - fminf(fabsf(f), 4) * .1f;
             if (disc_item(it)) {
                 float t = (ticks - opened) * 1.f;
                 float out = fabsf(f) < .5f ? 38 + 6 * sinf(t * .05f) : 22;
-                scene_disc(x, 196, z - 4, yaw, out, t * 3, w * .44f);
+                scene_disc(x, 214, z - 4, yaw, out, t * 3, w * .44f);
             }
-            scene_box(it->id[0] ? box_cover(it->id) : NULL, x, 196, z, yaw, w, h, gc ? 14 : 20,
+            scene_box(it->id[0] ? box_cover(it->id) : NULL, x, 214, z, yaw, w, h, gc ? 14 : 20,
                       gc ? 0x2b2d33ff : app ? 0x9fb6cbff : 0xf4f6f8ff,
                       app ? 0xdbe9f5ff : gc ? 0x6b5fb0ff : 0x3a8fdcff, light);
         }
@@ -886,12 +886,12 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
         for (int k = 0; k < n; k++) {
             int i = order[k];
             if (fabsf(i - flow_pos) > .5f || (items[i].id[0] && box_cover(items[i].id))) continue;
-            center(320, 170, 17, WHITE, items[i].name, 150);
+            center(320, 196, 17, WHITE, items[i].name, 140);
         }
         if (count) {
             const ws_installed_t *it = &items[sel];
             bool gc = !strcmp(it->platform, "gamecube") || !strcmp(it->platform, "discgc");
-            center(320, 344, 23, INK, it->name, 560);
+            center(320, 350, 23, INK, it->name, 560);
             ws_stat_t *st = it->id[0] ? stats_get(it->id) : NULL;
             char info[112];
             const char *kind = disc_item(it) ? (gc ? "GameCube disc  /  In drive" : "Wii disc  /  In drive")
@@ -904,11 +904,11 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
             } else
                 snprintf(info, sizeof info, "%s", kind);
             float tw = text_width(info, 15), sw = st && st->rating ? 5 * 14 * 1.25f + 14 : 0;
-            label(320 - (tw + sw) / 2, 378, 15, MUTED, info, 540);
-            if (sw) stars(320 - (tw + sw) / 2 + tw + 14, 380, 14, st->rating);
+            label(320 - (tw + sw) / 2, 381, 15, MUTED, info, 540);
+            if (sw) stars(320 - (tw + sw) / 2 + tw + 14, 383, 14, st->rating);
             char pos[24];
             snprintf(pos, sizeof pos, "%d / %d", sel + 1, count);
-            center(320, 404, 14, BLUE, pos, 120);
+            center(320, 403, 14, BLUE, pos, 120);
         }
         foot();
         badge(37, 439, "B", "Back");

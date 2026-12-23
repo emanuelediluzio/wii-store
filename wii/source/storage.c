@@ -199,7 +199,9 @@ static void scan_installed_folder(const char *parent, const char *platform,
         } else {
             extract_bracket_id(e->d_name, item->id, item->name, sizeof(item->name));
         }
-        item->size_bytes = dir_size_bytes(full);
+        /* Games hold a few files; apps can hold thousands (covers, themes), so their size
+           is only measured when one is opened. */
+        item->size_bytes = strcmp(platform, "app") ? dir_size_bytes(full) : 0;
     }
     closedir(d);
 }
@@ -243,6 +245,8 @@ static int rmdir_recursive(const char *path)
     if (rmdir(path) != 0) rc = -1;
     return rc;
 }
+
+uint64_t storage_dir_size(const char *path) { return dir_size_bytes(path); }
 
 int storage_delete_dir(ws_storage_t *dev, const char *dir_path)
 {

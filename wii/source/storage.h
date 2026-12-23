@@ -46,6 +46,8 @@ int  storage_list_installed(const ws_storage_t *dev, ws_installed_t **out, int *
 
 /* Recursively deletes a directory on SD/USB and refreshes free space. */
 int  storage_delete_dir(ws_storage_t *dev, const char *dir_path);
+/* Total size of the files under a folder. */
+uint64_t storage_dir_size(const char *path);
 
 /* true se il gioco è già installato (esiste <dir>/<ID>.wbfs). */
 bool storage_game_installed(const ws_storage_t *dev, const char *game_id);

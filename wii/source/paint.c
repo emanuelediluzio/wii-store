@@ -411,13 +411,13 @@ void scene_box(GXTexObj *front, float sx, float sy, float dz, float yaw, float w
     v3(-x, -y, z, low, s0, s1);
     GX_End();
     /* Reflection: the lower 40% mirrored under the box, fading out. */
-    float r = h * .4f;
+    float r = h * .22f;
     if (!front) glow = (low & 0xffffff00) | 0x40, none = low & 0xffffff00;
     GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
     v3(-x, -y - 3, z, glow, s0, s1);
     v3(x, -y - 3, z, glow, s1, s1);
-    v3(x, -y - 3 - r, z, none, s1, front ? .6f : s1);
-    v3(-x, -y - 3 - r, z, none, s0, front ? .6f : s1);
+    v3(x, -y - 3 - r, z, none, s1, front ? .78f : s1);
+    v3(-x, -y - 3 - r, z, none, s0, front ? .78f : s1);
     GX_End();
     if (front) GX_LoadTexObj(&font, GX_TEXMAP0);
 }
