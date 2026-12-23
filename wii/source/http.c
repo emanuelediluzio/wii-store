@@ -11,6 +11,9 @@
 #include <network.h>
 #include "http.h"
 #include <ogc/mutex.h>
+#ifndef POLLIN
+#define POLLIN 0x0001 /* IOS socket poll: data to read */
+#endif
 
 /* A stalled server must never freeze the Wii: wait at most this long for data. */
 static s32 recv_wait(s32 sock, void *buf, s32 len, int ms)
