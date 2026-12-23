@@ -355,10 +355,13 @@ static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
     }
 }
 
-static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
+static void run_homebrew_in(const ws_config_t *cfg, ws_storage_t *dev, const char *category,
+                            const char *search)
 {
-    char query[128] = "";
-    char cat_filter[32] = "";
+    char query[128];
+    char cat_filter[32];
+    snprintf(query, sizeof query, "%s", search ? search : "");
+    snprintf(cat_filter, sizeof cat_filter, "%s", category ? category : "");
     int cat_idx = -1;
     int sel = 0;
 
@@ -422,6 +425,111 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
         else
             ui_message("\n\nHomebrew install failed.\n\nPress any button.");
         ui_wait_button();
+    }
+    homebrew_free(&hb);
+}
+
+
+static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    run_homebrew_in(cfg, dev, "", "");
+}
+
+static bool net_ready;
+static bool ensure_net(void)
+{
+    if (!net_ready) {
+        ui_message("Connecting to the network...");
+        net_ready = http_init() == 0;
+    }
+    return net_ready;
+}
+
+static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t **out, int *out_count);
+static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
+static ws_hb_catalog_t *shop_hb;
+static int by_release(const void *p, const void *q)
+{
+    const ws_homebrew_t *a = &shop_hb->apps[*(const int *)p], *b = &shop_hb->apps[*(const int *)q];
+    return a->released < b->released ? 1 : a->released > b->released ? -1 : 0;
+}
+
+/* Games Shop on the Wii alone: your games, then free homebrew games from Open Shop Channel. */
+static void run_games_shop(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    static const char *picks[] = {"supertux", "cavestory", "VVVVVV", "neverball", "openttd",
+                                  "ClassiCube", "abuse", "chromono", "tetwiis", "SpaceCadetPinball"};
+    ws_hb_catalog_t hb;
+    memset(&hb, 0, sizeof hb);
+    covers_open(dev->root);
+    if (!ensure_net() || fetch_homebrew("", "", "games", &hb) != 0) {
+        memset(&hb, 0, sizeof hb);
+        ui_message("Homebrew games are unavailable right now.\nYour own games are still here.");
+        ui_wait_button();
+    }
+    static int newest[16], chosen[16];
+    int nrow[2] = {0, 0};
+    int order[512], n = hb.count < 512 ? hb.count : 512;
+    for (int i = 0; i < n; i++) order[i] = i;
+    shop_hb = &hb;
+    qsort(order, n, sizeof *order, by_release);
+    for (int i = 0; i < n && nrow[0] < 12; i++) newest[nrow[0]++] = order[i];
+    for (unsigned k = 0; k < sizeof picks / sizeof *picks && nrow[1] < 16; k++)
+        for (int i = 0; i < hb.count; i++)
+            if (!strcasecmp(hb.apps[i].name, picks[k])) { chosen[nrow[1]++] = i; break; }
+    const int *const rows[2] = {newest, chosen};
+    int row = 0, col = 0;
+    for (;;) {
+        ws_installed_t *mine;
+        int count;
+        if (!load_library(dev, "Games Shop", &mine, &count)) break;
+        /* Only games here: homebrew apps live in My games. */
+        int games = 0;
+        for (int i = 0; i < count; i++)
+            if (strcmp(mine[i].platform, "app")) mine[games++] = mine[i];
+        int k = ui_games_shop(mine, games, &hb, rows, nrow, dev, &row, &col);
+        if (k >= 0 && k < 1000) {
+            ws_installed_t cur = mine[k];
+            free(mine);
+            open_item(cfg, dev, cur);
+            continue;
+        }
+        free(mine);
+        if (k == -1) break;
+        ws_config_t own = *cfg;
+        own.server[0] = 0; /* homebrew games always come straight from Open Shop Channel */
+        if (k == -2) { run_homebrew_in(&own, dev, "games", ""); continue; }
+        if (k == -3) {
+            char q[64] = "";
+            if (ui_input_text("Search homebrew games", q, sizeof q) && *q) run_homebrew_in(&own, dev, "games", q);
+            continue;
+        }
+        const ws_homebrew_t *app = &hb.apps[k - 1000];
+        storage_refresh_free(dev);
+        if (!ui_hb_detail(app, dev, "")) continue;
+        if (app->installed_size && app->installed_size + 67108864ULL > dev->free_bytes) {
+            ui_message("Not enough space on %s.", dev->name);
+            ui_wait_button();
+            continue;
+        }
+        int rc = homebrew_install("", app, dev->root, ui_progress, NULL);
+        storage_refresh_free(dev);
+        if (rc) {
+            ui_message(rc == -2 ? "Cancelled." : "Could not install %s.", app->display_name);
+            ui_wait_button();
+            continue;
+        }
+        ui_message("%s is installed.\n\nPress A to play now, B to stay in the shop.", app->display_name);
+        if (ui_wait_button() == BTN_A) {
+            ws_installed_t it;
+            memset(&it, 0, sizeof it);
+            snprintf(it.name, sizeof it.name, "%s", app->name);
+            snprintf(it.platform, sizeof it.platform, "app");
+            snprintf(it.path, sizeof it.path, "%sapps/%s", dev->root, app->name);
+            ui_message("Starting %s...", app->display_name);
+            ui_message("%s", play_installed(&it, dev));
+            ui_wait_button();
+        }
     }
     homebrew_free(&hb);
 }
@@ -514,10 +622,10 @@ static void *scan_games(void *arg)
     return NULL;
 }
 
-static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
+/* Lists the disc and the games on the drive behind the loading screen; false if left with B. */
+static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t **out, int *out_count)
 {
-    int sel = 0;
-    for (;;) {
+    {
         /* The drive can take seconds to spin up: scan in a thread behind a loading screen. */
         static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
         static lwp_t th = LWP_THREAD_NULL;
@@ -525,7 +633,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
             /* A scan left with B is still running: let it finish first. */
             for (int t = 0; !scan.done; t++) {
                 ui_poll_button();
-                ui_loading("My games", "Looking for your games...", t);
+                ui_loading(section, "Looking for your games...", t);
             }
             LWP_JoinThread(th, NULL);
             th = LWP_THREAD_NULL;
@@ -541,9 +649,9 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         bool back = false;
         for (int t = 0; !scan.done || t < 10; t++) {
             if (ui_poll_button() == BTN_B) { back = true; break; }
-            ui_loading("My games", scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
+            ui_loading(section, scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
         }
-        if (back) break;
+        if (back) return false;
         if (th != LWP_THREAD_NULL) LWP_JoinThread(th, NULL);
         th = LWP_THREAD_NULL;
         ws_installed_t *items = scan.items;
@@ -558,6 +666,105 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
                 count++;
             }
         }
+        *out = items;
+        *out_count = count;
+        return true;
+    }
+}
+
+/* What happens when a game or app is chosen in My games or the Games Shop. */
+static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur)
+{
+    if (!cur.size_bytes && !disc_item(&cur)) cur.size_bytes = storage_dir_size(cur.path);
+
+    if (disc_item(&cur)) {
+        int page = ui_game_page(&cur, true);
+        int pick = page == 6 ? 1 : page == 10 ? ui_disc_detail(&cur) : 0;
+        if (pick == 1 && !strcmp(cur.platform, "discgc"))
+            ensure_loader(cfg, dev, "nintendont", "Nintendont");
+        if (pick == 2)
+            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+        if (pick) {
+            stats_started(cur.id, cur.name, cur.platform);
+            ui_friends_announce(cfg, cur.name);
+            ui_message("Starting %s...", cur.name);
+            ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
+            ui_wait_button();
+        }
+        return;
+    }
+    int act = 10;
+    if (cur.id[0]) {
+        act = ui_game_page(&cur, false);
+        if (!act) return;
+    }
+    if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
+    if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
+        ui_message("This action requires a server connection.");
+        ui_wait_button();
+    } else if (act == 8) {
+        if (!copy_disc(cfg->server, &cur))
+            ui_wait_button();
+        else if (confirm_remove_copy(&cur)) {
+            int rc = storage_delete_dir(dev, cur.path);
+            ui_message("%s", rc ? "Could not remove local game."
+                                : "Game archived. Local saves kept.");
+            ui_wait_button();
+        }
+    } else if (act == 7) {
+        ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+        ui_message("Opening USB Loader GX...");
+        ui_message("%s", open_gx(dev));
+        ui_wait_button();
+    } else if (act == 6) {
+        if (!strcmp(cur.platform, "wii"))
+            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+        else if (!strcmp(cur.platform, "gamecube"))
+            ensure_loader(cfg, dev, "nintendont", "Nintendont");
+        if (cur.id[0]) {
+            stats_started(cur.id, cur.name, cur.platform);
+            ui_friends_announce(cfg, cur.name);
+        }
+        ui_message("Starting %s...", cur.name);
+        ui_message("%s", play_installed(&cur, dev));
+        ui_wait_button();
+    } else if (act == 1 && cur.id[0]) {
+        ui_message("Updating cover...");
+        if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
+            ui_message("Cover updated for %s.", cur.id);
+        else
+            ui_message("Cover unavailable. Check sharing and GameTDB.");
+        ui_wait_button();
+    } else if (act == 2 && cur.id[0]) {
+        char dest[256], url[256];
+        storage_cheats_path(dev, cur.id, dest, sizeof(dest));
+        snprintf(url, sizeof(url), "%s/api/v1/cheats/%s.txt", cfg->server, cur.id);
+        ui_message("Downloading cheat codes...");
+        if (http_download(url, dest, 0, 0, NULL, NULL) == 0)
+            ui_message("Cheats saved to %s", dest);
+        else
+            ui_message("No cheat codes found for %s.", cur.id);
+        ui_wait_button();
+    } else if (act == 4 || act == 5) {
+        manage_save(cfg->server, dev, &cur, act == 5);
+        ui_wait_button();
+    } else if (act == 3) {
+        ui_message("Deleting %s...", cur.name);
+        if (storage_delete_dir(dev, cur.path) == 0)
+            ui_message("Deleted.");
+        else
+            ui_message("Delete failed.");
+        ui_wait_button();
+    }
+}
+
+static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    int sel = 0;
+    for (;;) {
+        ws_installed_t *items;
+        int count;
+        if (!load_library(dev, "My games", &items, &count)) break;
         int idx = ui_installed_list(items, count, sel, dev);
         if (idx < 0) {
             free(items);
@@ -566,87 +773,7 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
         sel = idx;
         ws_installed_t cur = items[idx];
         free(items);
-        if (!cur.size_bytes && !disc_item(&cur)) cur.size_bytes = storage_dir_size(cur.path);
-
-        if (disc_item(&cur)) {
-            int page = ui_game_page(&cur, true);
-            int pick = page == 6 ? 1 : page == 10 ? ui_disc_detail(&cur) : 0;
-            if (pick == 1 && !strcmp(cur.platform, "discgc"))
-                ensure_loader(cfg, dev, "nintendont", "Nintendont");
-            if (pick == 2)
-                ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
-            if (pick) {
-                stats_started(cur.id, cur.name, cur.platform);
-                ui_friends_announce(cfg, cur.name);
-                ui_message("Starting %s...", cur.name);
-                ui_message("%s", pick == 1 ? play_disc(&cur, dev) : open_gx(dev));
-                ui_wait_button();
-            }
-            continue;
-        }
-        int act = 10;
-        if (cur.id[0]) {
-            act = ui_game_page(&cur, false);
-            if (!act) continue;
-        }
-        if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
-        if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
-            ui_message("This action requires a server connection.");
-            ui_wait_button();
-        } else if (act == 8) {
-            if (!copy_disc(cfg->server, &cur))
-                ui_wait_button();
-            else if (confirm_remove_copy(&cur)) {
-                int rc = storage_delete_dir(dev, cur.path);
-                ui_message("%s", rc ? "Could not remove local game."
-                                    : "Game archived. Local saves kept.");
-                ui_wait_button();
-            }
-        } else if (act == 7) {
-            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
-            ui_message("Opening USB Loader GX...");
-            ui_message("%s", open_gx(dev));
-            ui_wait_button();
-        } else if (act == 6) {
-            if (!strcmp(cur.platform, "wii"))
-                ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
-            else if (!strcmp(cur.platform, "gamecube"))
-                ensure_loader(cfg, dev, "nintendont", "Nintendont");
-            if (cur.id[0]) {
-                stats_started(cur.id, cur.name, cur.platform);
-                ui_friends_announce(cfg, cur.name);
-            }
-            ui_message("Starting %s...", cur.name);
-            ui_message("%s", play_installed(&cur, dev));
-            ui_wait_button();
-        } else if (act == 1 && cur.id[0]) {
-            ui_message("Updating cover...");
-            if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
-                ui_message("Cover updated for %s.", cur.id);
-            else
-                ui_message("Cover unavailable. Check sharing and GameTDB.");
-            ui_wait_button();
-        } else if (act == 2 && cur.id[0]) {
-            char dest[256], url[256];
-            storage_cheats_path(dev, cur.id, dest, sizeof(dest));
-            snprintf(url, sizeof(url), "%s/api/v1/cheats/%s.txt", cfg->server, cur.id);
-            ui_message("Downloading cheat codes...");
-            if (http_download(url, dest, 0, 0, NULL, NULL) == 0)
-                ui_message("Cheats saved to %s", dest);
-            else
-                ui_message("No cheat codes found for %s.", cur.id);
-            ui_wait_button();
-        } else if (act == 4 || act == 5) {
-            manage_save(cfg->server, dev, &cur, act == 5);
-            ui_wait_button();
-        } else if (act == 3) {
-            ui_message("Deleting %s...", cur.name);
-            if (storage_delete_dir(dev, cur.path) == 0)
-                ui_message("Deleted.");
-            else
-                ui_message("Delete failed.");
-            ui_wait_button();
-        }
+        open_item(cfg, dev, cur);
     }
 }
 
@@ -688,12 +815,17 @@ int main(int argc, char **argv)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
-            const char *opts[] = {"Games Shop", "My games", "Open Shop Channel", "Friends on this network", "Storage"};
+            const char *opts[] = {"Games Shop", "My games", "Open Shop Channel", "Friends",
+                                  "Connect a computer", "Storage"};
             int k;
             bool paired = false;
-            while ((k = ui_select_offline(dev, opts, 5)) >= 0 && k <= 3) {
-                if (k == 0) {
+            while ((k = ui_select_offline(dev, opts, 6)) >= 0 && k <= 4) {
+                if (k == 4) {
                     if ((paired = pair_computer(&cfg, dev))) break;
+                    continue;
+                }
+                if (k == 0) {
+                    run_games_shop(&cfg, dev);
                     continue;
                 }
                 k--;
@@ -701,11 +833,7 @@ int main(int argc, char **argv)
                     run_installed(&cfg, dev);
                     continue;
                 }
-                static bool net_ready;
-                if (!net_ready) {
-                    ui_message("Connecting to the network...");
-                    net_ready = http_init() == 0;
-                }
+                ensure_net();
                 if (net_ready && k == 1)
                     run_homebrew(&cfg, dev);
                 else if (net_ready)

@@ -16,6 +16,7 @@ typedef struct {
     uint64_t archive_size, installed_size;
     char icon[32], version[32];
     char platform[12]; /* "wii" or "gamecube" for Roms Games Shop rows */
+    unsigned released;  /* Open Shop Channel release date (Unix time), 0 if unknown */
 } ws_homebrew_t;
 
 typedef struct {

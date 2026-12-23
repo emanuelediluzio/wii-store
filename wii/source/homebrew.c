@@ -91,6 +91,7 @@ static int osc_fetch(const char *query, const char *category, ws_hb_catalog_t *o
         snprintf(a->short_desc, sizeof a->short_desc, "%s", desc);
         snprintf(a->version, sizeof a->version, "%s", ws_json_str(it, "version", ""));
         snprintf(a->platform, sizeof a->platform, "wii");
+        a->released = (unsigned)ws_json_u64(it, "release_date", 0);
         const ws_json_val_t *size = ws_json_get(it, "file_size");
         a->archive_size = ws_json_u64(size, "zip_compressed", 0);
         a->installed_size = ws_json_u64(size, "zip_uncompressed", 0);
