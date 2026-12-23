@@ -31,8 +31,11 @@ bool disc_probe(ws_installed_t *out)
         return false;
     bool ok = false;
     /* Cover bit 1 set means a disc is present in the slot. */
-    if (di_call(fd, DI_COVER, 0) == 1 && (outbuf[0] & 2) && di_call(fd, DI_RESET, 1) == 1 &&
-        di_call(fd, DI_READ_ID, 0) == 1) {
+    /* Reading the ID of a disc that is already spinning is quick; only reset (and wait for
+       the drive to spin up) when that fails, e.g. on the first look or after a disc change. */
+    if (di_call(fd, DI_COVER, 0) == 1 && (outbuf[0] & 2) &&
+        (di_call(fd, DI_READ_ID, 0) == 1 ||
+         (di_call(fd, DI_RESET, 1) == 1 && di_call(fd, DI_READ_ID, 0) == 1))) {
         const u8 *h = (const u8 *)outbuf;
         u32 wii = outbuf[6], gc = outbuf[7];
         if (wii == WII_MAGIC || gc == GC_MAGIC) {

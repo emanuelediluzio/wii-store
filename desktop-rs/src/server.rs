@@ -42,6 +42,19 @@ impl Session {
         let url = req.url().to_owned();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let pieces: Vec<_> = path.split('/').collect();
+        if let ["", "pair", code] = pieces.as_slice() {
+            if !crate::pair::check(code) {
+                return req.respond(Response::empty(403));
+            }
+            let host = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Host"))
+                .map(|h| h.value.as_str().to_owned())
+                .unwrap_or_default();
+            let body = format!("server = http://{}/{}\n", host, self.key);
+            return req.respond(Response::from_string(body));
+        }
         let ["", key, "api", "v1", route @ ..] = pieces.as_slice() else {
             return req.respond(Response::empty(404));
         };

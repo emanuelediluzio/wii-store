@@ -1,3 +1,7 @@
+#include <ogc/lwp_watchdog.h>
+#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -41,26 +45,138 @@ static int parse_url(const char *url, char *host, size_t host_sz,
     return 0;
 }
 
-static int connect_host(const char *host, uint16_t port)
+/* Fallback DNS lookup straight to public resolvers, for networks whose DNS the Wii cannot use. */
+static int connect_ip(u32 ip, uint16_t port);
+static int dns_question(const char *host, u8 *q)
+{
+    int n = 12;
+    memset(q, 0, 12);
+    q[0] = 0x57; q[1] = 0x53; q[2] = 1; q[5] = 1; /* id, recursion desired, one question */
+    for (const char *p = host; *p && n < 280;) {
+        const char *dot = strchr(p, '.');
+        int len = dot ? dot - p : (int)strlen(p);
+        if (len <= 0 || len > 63) return 0;
+        q[n++] = len;
+        memcpy(q + n, p, len);
+        n += len;
+        p += len + (dot ? 1 : 0);
+        if (!dot) break;
+    }
+    q[n++] = 0; q[n++] = 0; q[n++] = 1; q[n++] = 0; q[n++] = 1; /* A, IN */
+    return n;
+}
+
+static u32 dns_answer(const u8 *a, int got, int n)
+{
+    if (got <= 12 || a[0] != 0x57 || a[1] != 0x53 || (a[3] & 15)) return 0;
+    int answers = a[6] << 8 | a[7], at = n; /* answers follow our question */
+    for (int i = 0; i < answers && at + 12 <= got; i++) {
+        if ((a[at] & 0xc0) == 0xc0) at += 2;
+        else { while (at < got && a[at]) at += a[at] + 1; at++; }
+        if (at + 10 > got) break;
+        int type = a[at] << 8 | a[at + 1], len = a[at + 8] << 8 | a[at + 9];
+        at += 10;
+        if (type == 1 && len == 4 && at + 4 <= got) { u32 ip; memcpy(&ip, a + at, 4); return ip; }
+        at += len;
+    }
+    return 0;
+}
+
+/* Fallback DNS lookup straight to a public resolver: UDP first, then TCP. */
+static u32 query(const char *host, const char *server)
+{
+    u8 q[302], a[514];
+    int n = dns_question(host, q + 2);
+    if (!n) return 0;
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof to);
+    to.sin_len = 8; /* IOS socket addresses are 8 bytes */
+    to.sin_family = AF_INET;
+    to.sin_port = htons(53);
+    to.sin_addr.s_addr = inet_addr(server);
+    u32 ip = 0;
+    s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock >= 0) {
+        if (net_sendto(sock, q + 2, n, 0, (struct sockaddr *)&to, 8) == n) {
+            net_fcntl(sock, F_SETFL, 4);
+            u64 start = gettime();
+            while (!ip && ticks_to_millisecs(diff_ticks(start, gettime())) < 2000) {
+                s32 got = net_recv(sock, a, sizeof a, 0);
+                if (got > 0) ip = dns_answer(a, got, n);
+                else usleep(10000);
+            }
+        }
+        net_close(sock);
+    }
+    if (ip) return ip;
+    sock = connect_ip(to.sin_addr.s_addr, 53);
+    if (sock < 0) return 0;
+    q[0] = n >> 8; q[1] = n & 255;
+    if (net_send(sock, q, n + 2, 0) == n + 2) {
+        int got = 0;
+        while (got < (int)sizeof a) {
+            s32 r = net_recv(sock, a + got, sizeof a - got, 0);
+            if (r <= 0) break;
+            got += r;
+            if (got >= 2 && got >= 2 + (a[0] << 8 | a[1])) break;
+        }
+        if (got > 2) ip = dns_answer(a + 2, got - 2, n);
+    }
+    net_close(sock);
+    return ip;
+}
+
+static u32 resolve(const char *host)
+{
+    static char last[128];
+    static u32 last_ip;
+    if (last_ip && !strcmp(last, host)) return last_ip;
+    u32 ip = query(host, "1.1.1.1");
+    if (!ip) ip = query(host, "8.8.8.8");
+    if (ip) { snprintf(last, sizeof last, "%s", host); last_ip = ip; }
+    return ip;
+}
+
+int http_error; /* 1 DNS, 2 socket, 3 connect, 4 headers, 5 body; 0 ok */
+
+static int connect_ip(u32 ip, uint16_t port)
 {
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = htons(port);
-
-    if (!inet_aton(host, &sa.sin_addr)) {
-        struct hostent *he = net_gethostbyname(host);
-        if (!he || !he->h_addr_list || !he->h_addr_list[0]) return -1;
-        memcpy(&sa.sin_addr, he->h_addr_list[0], sizeof(sa.sin_addr));
-    }
-
+    sa.sin_addr.s_addr = ip;
     int sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (sock < 0) return -1;
-    if (net_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+    if (sock < 0) { http_error = 2; return -1; }
+    /* Connect without blocking, giving up after 6 s: an absent host must not freeze the UI.
+       Same approach as USB Loader GX's connect. */
+    net_fcntl(sock, F_SETFL, 4);
+    u64 start = gettime();
+    for (;;) {
+        s32 r = net_connect(sock, (struct sockaddr *)&sa, sizeof(sa));
+        if (r == 0 || r == -EISCONN) break;
+        if ((r == -EINPROGRESS || r == -EALREADY) && ticks_to_millisecs(diff_ticks(start, gettime())) < 6000) {
+            usleep(10000);
+            continue;
+        }
+        http_error = 3;
         net_close(sock);
         return -1;
     }
+    net_fcntl(sock, F_SETFL, 0);
     return sock;
+}
+
+static int connect_host(const char *host, uint16_t port)
+{
+    struct in_addr addr;
+    if (!inet_aton(host, &addr)) {
+        struct hostent *he = net_gethostbyname(host);
+        if (he && he->h_addr_list && he->h_addr_list[0])
+            memcpy(&addr, he->h_addr_list[0], sizeof addr);
+        else if (!(addr.s_addr = resolve(host))) { http_error = 1; return -1; }
+    }
+    return connect_ip(addr.s_addr, port);
 }
 
 static int send_all(int sock, const char *buf, size_t len)
@@ -156,6 +272,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     int64_t content_len = -1;
     if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len,
                      &out->status, &content_len) != 0) {
+        http_error = 4;
         free(hdr);
         net_close(sock);
         return -1;
@@ -190,7 +307,8 @@ static int http_request(const char *method, const char *url, const char *req_bod
     }
 
     net_close(sock);
-    if (content_len >= 0 && total != (size_t)content_len) { free(body); return -1; }
+    if (content_len >= 0 && total != (size_t)content_len) { http_error = 5; free(body); return -1; }
+    http_error = 0;
     body[total] = '\0';
     out->body = body;
     out->body_len = total;

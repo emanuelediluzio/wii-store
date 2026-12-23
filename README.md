@@ -3,26 +3,31 @@
 <h1 align="center">Wii Store</h1>
 <p align="center">Browse Wii and GameCube games from your Wii, or bring your own collection.</p>
 
-There are two ways to use it.
+Wii Store runs on the Wii by itself, straight from the Homebrew Channel:
 
-1. **Just the app.** Install Wii Store on the Wii, open **Roms Games Shop** and install straight to a FAT32 SD card or USB drive. No copying files by hand, no extra loaders to set up for browsing. From the same app you can play, chat with friends and send game invitations.
-2. **Your computer as a server.** For games that are not in the shop, or that you already keep on your computer, choose **Shared folders** on Windows, macOS or Linux and browse them from the Wii. The computer can also play them in Dolphin.
+- **Games Shop**: your disc and the games on your drive, plus free homebrew games from Open Shop Channel, installed and started in one place.
+- **My games**: a 3D shelf of box covers, with the disc in the drive first. Rate each game and see how often and how long you played it.
+- **Open Shop Channel**: every homebrew app, with icons, installed straight to SD or USB.
+- **Friends**: friend codes that work anywhere, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
 
-**What you need today** — Keep the desktop app running for catalog access, transfers and the Friends room. Installed games remain available offline. Wii disc images boot through USB Loader GX and GameCube games through Nintendont. Wii Store is a client: it does not host any game, and you are responsible for only downloading and playing content you own or have permission to use.
+A computer is optional. The desktop app for Windows, macOS and Linux shares the folders where you keep your own games, pairs with the Wii by address and a six-digit code, and plays games in Dolphin.
+
+New to Wii Store? Read the **[Wii guide](docs/wii-guide.md)**.
+
+**What you need today**: Wii games on the drive start in USB Loader GX and GameCube games in Nintendont; Wii Store installs both from Open Shop Channel when needed. Wii Store is a client and does not host any game. Only download and play content you own or have permission to use.
 
 ## Downloads
 
-Install [Wii Store v0.5.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) on both the Wii and your computer. Keep your existing `apps/wii-store/config.ini` when upgrading.
+Install [Wii Store v0.6.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.6.0) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
-| Dolphin only | [Experimental channel WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/Wii-Store-Dolphin.wad) | Use [a separate Dolphin profile](channel/README.md) with your own Wii Menu. **Never install this WAD on a physical Wii.** |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.5.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.5.0) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.6.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 

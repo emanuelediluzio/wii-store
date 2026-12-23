@@ -1,5 +1,6 @@
 #include <network.h>
 #include "music.h"
+#include "covers.h"
 #include <gccore.h>
 #include <ogc/ipc.h>
 #include <wiiuse/wpad.h>
@@ -95,6 +96,7 @@ static const char *boot_dol(const char *path, const void *tail, int tail_len)
     ICInvalidateRange(stub, 512);
     music_stop();
     artwork_shutdown();
+    covers_close();
     storage_shutdown();
     net_deinit();
     WPAD_Shutdown();
@@ -158,6 +160,7 @@ const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
     /* Wii discs boot through the System Menu disc channel. */
     music_stop();
     artwork_shutdown();
+    covers_close();
     storage_shutdown();
     net_deinit();
     WPAD_Shutdown();
