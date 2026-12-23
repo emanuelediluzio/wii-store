@@ -1,3 +1,6 @@
+#include <ogc/lwp_watchdog.h>
+#include <unistd.h>
+#include <errno.h>
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -58,11 +61,22 @@ static int connect_host(const char *host, uint16_t port)
 
     int sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
     if (sock < 0) { http_error = 2; return -1; }
-    if (net_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+    /* Connect without blocking, giving up after 6 s: an absent host must not freeze the UI.
+       Same approach as USB Loader GX's connect. */
+    net_fcntl(sock, F_SETFL, 4);
+    u64 start = gettime();
+    for (;;) {
+        s32 r = net_connect(sock, (struct sockaddr *)&sa, sizeof(sa));
+        if (r == 0 || r == -EISCONN) break;
+        if ((r == -EINPROGRESS || r == -EALREADY) && ticks_to_millisecs(diff_ticks(start, gettime())) < 6000) {
+            usleep(10000);
+            continue;
+        }
         http_error = 3;
         net_close(sock);
         return -1;
     }
+    net_fcntl(sock, F_SETFL, 0);
     return sock;
 }
 
