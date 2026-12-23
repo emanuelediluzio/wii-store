@@ -587,9 +587,9 @@ int main(int argc, char **argv)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
-            const char *opts[] = {"My games", "Friends on this network", "Storage"};
+            const char *opts[] = {"My games", "Open Shop Channel", "Friends on this network", "Storage"};
             int k;
-            while ((k = ui_select_offline(dev, opts, 3)) == 0 || k == 1) {
+            while ((k = ui_select_offline(dev, opts, 4)) >= 0 && k <= 2) {
                 if (k == 0) {
                     run_installed(&cfg, dev);
                     continue;
@@ -599,7 +599,9 @@ int main(int argc, char **argv)
                     ui_message("Connecting to the network...");
                     net_ready = http_init() == 0;
                 }
-                if (net_ready)
+                if (net_ready && k == 1)
+                    run_homebrew(&cfg, dev);
+                else if (net_ready)
                     ui_friends(&cfg, dev);
                 else {
                     ui_message("No network. Check the Wii Internet settings.");
