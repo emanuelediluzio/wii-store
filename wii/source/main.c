@@ -26,6 +26,7 @@
 #include "covers.h"
 #include "ws_json.h"
 #include <unistd.h>
+#include <sys/stat.h>
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -292,6 +293,65 @@ static int fetch_homebrew(const char *server, const char *query, const char *cat
     }
     LWP_JoinThread(th, NULL);
     return hbjob.rc;
+}
+
+/* Games Shop without config.ini: type the computer's address and pairing code once. */
+static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
+{
+    ui_message("Games Shop shows the games on your computer.\n\n"
+               "Open Wii Store on your Mac or PC on this network.\n"
+               "It shows an address and a six-digit code: type them next.");
+    if (ui_wait_button() == BTN_B) return false;
+    static char text[40];
+    for (;;) {
+        if (!ui_input_text("Address and code, e.g. 192.168.1.10 123456", text, sizeof text))
+            return false;
+        unsigned a, b, c, d;
+        char sep, code[7] = "";
+        if (sscanf(text, "%u.%u.%u.%u%c%6s", &a, &b, &c, &d, &sep, code) != 6 || a > 255 || b > 255 ||
+            c > 255 || d > 255 || strlen(code) != 6 || strspn(code, "0123456789") != 6) {
+            ui_message("Type the address, a space and the six-digit code.\nExample: 192.168.1.10 123456");
+            ui_wait_button();
+            continue;
+        }
+        static bool net;
+        if (!net) {
+            ui_message("Connecting to the network...");
+            net = http_init() == 0;
+        }
+        char url[96];
+        snprintf(url, sizeof url, "http://%u.%u.%u.%u:8090/pair/%s", a, b, c, d, code);
+        ui_message("Pairing with %u.%u.%u.%u...", a, b, c, d);
+        http_response_t r = {0};
+        int rc = net ? http_get(url, &r) : -1;
+        const char *line = !rc && r.status == 200 && r.body ? strstr(r.body, "server = http://") : NULL;
+        if (!line) {
+            ui_message("%s", !rc && r.status == 403 ? "Wrong code. Check the code shown on your computer."
+                                                    : "No Wii Store found at that address.\nIs the computer app open and sharing?");
+            http_response_free(&r);
+            ui_wait_button();
+            continue;
+        }
+        char path[64];
+        snprintf(path, sizeof path, "%sapps/wii-store/config.ini", dev->root);
+        FILE *f = fopen(path, "w");
+        u64 t = gettime();
+        if (f) {
+            fprintf(f, "%.*s", (int)strcspn(line, "\r\n"), line);
+            fprintf(f, "\nchat_id = %08x%08x%08x%08x\n", (unsigned)(t >> 32), (unsigned)t,
+                     (unsigned)(t * 2654435761u), (unsigned)(t ^ 0x5753));
+            fclose(f);
+        }
+        http_response_free(&r);
+        if (!f || config_load(cfg, path) != 0 || !cfg->server[0]) {
+            ui_message("Paired, but config.ini could not be saved on %s.", dev->name);
+            ui_wait_button();
+            return false;
+        }
+        ui_message("Paired with your computer.\nGames Shop is ready.");
+        ui_wait_button();
+        return true;
+    }
 }
 
 static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
@@ -627,9 +687,15 @@ int main(int argc, char **argv)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online) {
-            const char *opts[] = {"My games", "Open Shop Channel", "Friends on this network", "Storage"};
+            const char *opts[] = {"Games Shop", "My games", "Open Shop Channel", "Friends on this network", "Storage"};
             int k;
-            while ((k = ui_select_offline(dev, opts, 4)) >= 0 && k <= 2) {
+            bool paired = false;
+            while ((k = ui_select_offline(dev, opts, 5)) >= 0 && k <= 3) {
+                if (k == 0) {
+                    if ((paired = pair_computer(&cfg, dev))) break;
+                    continue;
+                }
+                k--;
                 if (k == 0) {
                     run_installed(&cfg, dev);
                     continue;
@@ -647,6 +713,11 @@ int main(int argc, char **argv)
                     ui_message("No network. Check the Wii Internet settings.");
                     ui_wait_button();
                 }
+            }
+            if (paired) {
+                online = true;
+                if (cfg.desktop) stats_sync(cfg.server);
+                continue;
             }
             if (k == -1)
                 goto out;

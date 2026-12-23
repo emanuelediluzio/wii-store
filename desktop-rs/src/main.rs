@@ -7,6 +7,7 @@ mod friends;
 mod home;
 mod incoming;
 mod library;
+mod pair;
 mod player;
 mod preview;
 mod server;
@@ -182,8 +183,17 @@ impl App {
                         }
                     });
                 });
+                ui.label(
+                    egui::RichText::new(format!(
+                        "On the Wii open Games Shop and type   {}   code   {}",
+                        self.ip,
+                        pair::code()
+                    ))
+                    .size(17.)
+                    .strong(),
+                );
                 let setup_hint =
-                    "Save config.ini in apps/wii-store on SD or USB. Keep this app open.";
+                    "Or save config.ini in apps/wii-store on SD or USB. Keep this app open.";
                 ui.colored_label(MUTED, setup_hint);
                 ui.horizontal(|ui| {
                     if ui.add(button("Save config.ini…", 177., true)).clicked() {
