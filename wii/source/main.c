@@ -22,6 +22,7 @@
 #include "disc.h"
 #include "stats.h"
 #include "room.h"
+#include "dbg.h"
 #include "ws_json.h"
 #include <unistd.h>
 
@@ -387,18 +388,49 @@ static void ensure_loader(const ws_config_t *cfg, ws_storage_t *dev, const char 
     if (rc) ui_wait_button();
 }
 
+static struct {
+    ws_storage_t *dev;
+    ws_installed_t *items, disc;
+    int count;
+    volatile int stage;
+    volatile bool found, done;
+} scan;
+
+static void *scan_games(void *arg)
+{
+    (void)arg;
+    scan.items = NULL;
+    scan.count = 0;
+    storage_list_installed(scan.dev, &scan.items, &scan.count);
+    if (scan.count > 1)
+        qsort(scan.items, scan.count, sizeof *scan.items, largest_first);
+    dbg("scan: %d games", scan.count);
+    scan.stage = 1;
+    scan.found = disc_probe(&scan.disc);
+    dbg("disc: %d %s", scan.found, scan.found ? scan.disc.name : "");
+    scan.done = true;
+    return NULL;
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
     for (;;) {
-        ws_installed_t *items = NULL;
-        int count = 0;
-        storage_list_installed(dev, &items, &count);
-
-        if (count > 1)
-            qsort(items, count, sizeof *items, largest_first);
-        ws_installed_t disc;
-        if (disc_probe(&disc)) {
+        /* The drive can take seconds to spin up: scan in a thread behind a loading screen. */
+        scan.dev = dev;
+        scan.stage = 0;
+        scan.done = false;
+        static u8 stack[32 * 1024] ATTRIBUTE_ALIGN(32);
+        lwp_t th;
+        if (LWP_CreateThread(&th, scan_games, NULL, stack, sizeof stack, 60) < 0)
+            scan_games(NULL);
+        for (int t = 0; !scan.done || t < 36; t++)
+            ui_loading("My games", scan.stage ? "Reading the disc in the drive..." : "Looking for your games...", t);
+        LWP_JoinThread(th, NULL);
+        ws_installed_t *items = scan.items;
+        int count = scan.count;
+        ws_installed_t disc = scan.disc;
+        if (scan.found) {
             ws_installed_t *grown = realloc(items, (count + 1) * sizeof *items);
             if (grown) {
                 items = grown;
@@ -498,12 +530,13 @@ static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     ui_init();
-    ui_splash("Starting Wii Store", 0, 30);
+    dbg_init(argc, argv);
+    ui_splash("Starting Wii Store", 0, 70);
     music_start();
-    ui_splash("Checking SD and USB", 30, 43);
+    ui_splash("Checking SD and USB", 70, 110);
 
     ws_storage_t devs[DEV_COUNT];
     if (storage_init(devs) == 0) {
@@ -519,7 +552,7 @@ int main(void)
     if (!online)
         online = config_load(&cfg, WS_USB_CONFIG_PATH) == 0 && cfg.server[0];
     if (online) {
-        ui_splash("Connecting to your library", 43, 61);
+        ui_splash("Connecting to your library", 110, 140);
         online = http_init() == 0;
     }
     if (!online) {

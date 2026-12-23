@@ -329,6 +329,17 @@ void ui_splash(const char *status, int start, int end)
     }
 }
 
+void ui_loading(const char *section, const char *status, int t)
+{
+    background(section, NULL);
+    float y = 186 - 4 * sinf(t * .10f);
+    store_logo(320 - 40, y - 40, 80);
+    center(320, 268, 24, INK, status, 520);
+    for (int i = 0; i < 3; i++)
+        box(297 + i * 19, 314 - 5 * sinf(.19f * t - i), 9, 9, 4, i == 1 ? BLUE : AQUA);
+    present();
+}
+
 int ui_select_mode(const ws_storage_t *dev, bool desktop)
 {
     if (desktop) {
