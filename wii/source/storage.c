@@ -15,7 +15,7 @@ static const DISC_INTERFACE *iface[DEV_COUNT] = { &__io_wiisd, &__io_usbstorage 
 static const char *names[DEV_COUNT] = { "sd", "usb" };
 static const char *roots[DEV_COUNT] = { "sd:/", "usb:/" };
 
-int storage_init(ws_storage_t devs[DEV_COUNT])
+int storage_init(ws_storage_t devs[DEV_COUNT], bool usb_expected)
 {
     int n = 0;
     for (int i = 0; i < DEV_COUNT; i++) {
@@ -24,8 +24,9 @@ int storage_init(ws_storage_t devs[DEV_COUNT])
         devs[i].root = roots[i];
         devs[i].mounted = false;
         devs[i].total_bytes = devs[i].free_bytes = 0;
-        /* Give a slow USB drive time to spin up when it is the only drive. */
-        int attempts = i == DEV_USB && !n ? 10 : 1;
+        /* Give a slow USB drive time to spin up when it is the only drive, and longer
+           when Wii Store was started from it (the channel reloads IOS just before). */
+        int attempts = i != DEV_USB ? 1 : usb_expected ? 40 : !n ? 10 : 1;
         for (int attempt = 0; attempt < attempts; ++attempt) {
             if (attempt) usleep(500000);
             if (!iface[i]->startup() || !iface[i]->isInserted() ||

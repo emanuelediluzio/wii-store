@@ -885,7 +885,7 @@ int main(int argc, char **argv)
     ui_splash("Checking SD and USB", 70, 110);
 
     ws_storage_t devs[DEV_COUNT];
-    if (storage_init(devs) == 0) {
+    if (storage_init(devs, !strcmp(self_root, "usb:/")) == 0) {
         ui_message("No FAT32 SD card or USB drive found.");
         ui_wait_button();
         music_stop();
