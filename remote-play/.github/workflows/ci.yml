@@ -1,0 +1,39 @@
+name: CI
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover tests
+  wii-sync:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitppc:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          make -C wii-sync
+          make -C wii-sync CHANNEL=1 TARGET=channel BUILD=build-channel
+          make -C wii-launch
+          make -C wii-maildump
+          make -C wii-waketask
+          make -C wii-bootpick
+          make -C wii-bootpick BUILD=build-test TARGET=bootpick-test TEST=1
+          make -C wii-fetch
+          make -C wii-waketask BUILD=build-auto TARGET=waketask-auto AUTO=1
+          make -C wii-maildump BUILD=build-test TARGET=maildump-test LOCAL=1
+          make -C wii-wakegate
+          make -C wii-wakegate AUTO=1 TARGET=wakegate-auto BUILD=build-auto
+          make -C wii-wakecfg
+          make -C wii-wakecfg AUTO=1 TARGET=wakecfg-auto BUILD=build-auto
+          mkdir -p package/apps/wii-remote-play
+          cp wii-sync/boot.dol wii-sync/meta.xml wii-sync/config.example.ini package/apps/wii-remote-play/
+          cp wii-launch/launch.dol wii-wakecfg/wakecfg.dol wii-wakegate/wakegate.dol wii-maildump/maildump.dol wii-waketask/waketask.dol wii-fetch/fetch.dol package/
+          mkdir -p package/bootpick && cp wii-bootpick/bootpick.dol package/bootpick/boot.dol && cp wii-bootpick/meta.xml package/bootpick/
+          mkdir -p package/debug && cp wii-bootpick/bootpick-test.dol wii-waketask/waketask-auto.dol wii-maildump/maildump-test.dol wii-wakegate/wakegate-auto.dol wii-wakecfg/wakecfg-auto.dol wii-sync/boot.elf wii-sync/channel.elf wii-sync/channel.dol package/debug/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wii-sync
+          path: package/

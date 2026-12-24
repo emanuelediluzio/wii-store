@@ -1,0 +1,10 @@
+*.bak
+*.cfg
+*.bin
+__pycache__/
+.DS_Store
+saves_store/
+wrp-backups/
+wii-sync/build/
+*.elf
+*.dol
