@@ -886,7 +886,9 @@ int main(int argc, char **argv)
 
     ws_storage_t devs[DEV_COUNT];
     if (storage_init(devs, !strcmp(self_root, "usb:/")) == 0) {
-        ui_message("No FAT32 SD card or USB drive found.");
+        ui_message("No FAT32 SD card or USB drive found.\n%s\nIOS%d v%d, AHB %s\n%s %s", storage_report,
+                   IOS_GetVersion(), IOS_GetRevision(), *(volatile u32 *)0xCD800064 == 0xFFFFFFFF ? "open" : "closed",
+                   argc > 0 && argv[0] ? argv[0] : "no path", argc > 1 && argv[1] ? argv[1] : "");
         ui_wait_button();
         music_stop();
         return 0;

@@ -10,6 +10,9 @@
 #include <sdcard/wiisd_io.h>
 #include <ogc/usbstorage.h>
 #include "storage.h"
+#include "dbg.h"
+
+char storage_report[160];
 
 static const DISC_INTERFACE *iface[DEV_COUNT] = { &__io_wiisd, &__io_usbstorage };
 static const char *names[DEV_COUNT] = { "sd", "usb" };
@@ -18,6 +21,7 @@ static const char *roots[DEV_COUNT] = { "sd:/", "usb:/" };
 int storage_init(ws_storage_t devs[DEV_COUNT], bool usb_expected)
 {
     int n = 0;
+    storage_report[0] = 0;
     for (int i = 0; i < DEV_COUNT; i++) {
         devs[i].id = (ws_device_t)i;
         devs[i].name = names[i];
@@ -27,15 +31,24 @@ int storage_init(ws_storage_t devs[DEV_COUNT], bool usb_expected)
         /* Give a slow USB drive time to spin up when it is the only drive, and longer
            when Wii Store was started from it (the channel reloads IOS just before). */
         int attempts = i != DEV_USB ? 1 : usb_expected ? 40 : !n ? 10 : 1;
+        int started = 0, seen = 0, tries = 0;
         for (int attempt = 0; attempt < attempts; ++attempt) {
             if (attempt) usleep(500000);
-            if (!iface[i]->startup() || !iface[i]->isInserted() ||
-                !fatMountSimple(names[i], iface[i])) continue;
+            tries++;
+            bool up = iface[i]->startup(), in = up && iface[i]->isInserted();
+            started += up;
+            seen += in;
+            if (!in || !fatMountSimple(names[i], iface[i])) continue;
             devs[i].mounted = true;
             storage_refresh_free(&devs[i]);
             n++;
             break;
         }
+        /* Shown when no drive mounts, so a failure on a real console says where it stopped. */
+        size_t len = strlen(storage_report);
+        snprintf(storage_report + len, sizeof storage_report - len, "%s%s: %d tries, started %d, drive %d, mounted %d",
+                 i ? "\n" : "", names[i], tries, started, seen, devs[i].mounted);
+        dbg("storage %s tries %d started %d seen %d mounted %d", names[i], tries, started, seen, devs[i].mounted);
     }
     return n;
 }

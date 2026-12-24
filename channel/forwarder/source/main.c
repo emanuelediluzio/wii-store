@@ -181,7 +181,9 @@ int main(int argc, char **argv)
 
     /* argv[0] = where Wii Store lives, so it finds its files and updates itself there. */
     char *args = (char *)stub + 512;
-    int size = snprintf(args, 256, "%s", path) + 1;
+    int size = snprintf(args, 200, "%s", path) + 1;
+    /* argv[1] names this forwarder build, so Wii Store can show which channel started it. */
+    size += snprintf(args + size, 32, "channel=3") + 1;
     args[size++] = 0;
     struct __argv hdr = {.argvMagic = ARGV_MAGIC, .commandLine = args, .length = size};
     memcpy(slot, &hdr, sizeof hdr);
