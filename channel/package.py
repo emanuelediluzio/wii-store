@@ -50,10 +50,12 @@ title = Title()
 ticket = bytearray(0x2a4)
 ticket[:4] = (0x10001).to_bytes(4)
 ticket[0x1dc:0x1e4] = tid
+ticket[0x1e4:0x1e6] = b"\xff\xff"  # ticket view access mask: 0xFFFF in retail and Homebrew Channel tickets
 title.ticket.load(bytes(ticket))
 title.ticket.signature_issuer = "Root-CA00000001-XS00000003"
-title.ticket.title_key_enc = encrypt_title_key(secrets.token_bytes(16), 0, tid)
+title.ticket.title_key_enc = encrypt_title_key(hashlib.sha1(b"Wii Store channel title key").digest()[:16], 0, tid)  # fixed: reinstalls keep the same key
 title.ticket.ticket_id = secrets.token_bytes(8)
+title.ticket.unknown1 = b"\xff\xff"
 title.ticket.content_access_permissions = b"\xff" * 64  # like retail tickets; real ES checks this, Dolphin does not
 manifest = bytearray(0x1e4)
 manifest[:4] = (0x10001).to_bytes(4)
