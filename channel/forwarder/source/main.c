@@ -11,6 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <wiiuse/wpad.h>
+#include <sys/stat.h>
 
 extern const u8 relocate_begin[], relocate_end[];
 
@@ -76,10 +77,71 @@ static void back_to_menu(const char *why)
 #define STEP(...) do { } while (0)
 #endif
 
-int main(void)
+/* Wait for any button, then go back to the Homebrew Channel. */
+static void back_to_loader(void)
+{
+    printf("\n    Press any button to go back to the Homebrew Channel.\n");
+    WPAD_Init();
+    PAD_Init();
+    for (;;) {
+        WPAD_ScanPads();
+        PAD_ScanPads();
+        if (WPAD_ButtonsDown(0) || PAD_ButtonsDown(0)) break;
+        VIDEO_WaitVSync();
+    }
+    WPAD_Shutdown();
+    exit(0);
+}
+
+/* Started from the Homebrew Channel as apps/wiistore-channel/boot.dol: copy the WAD that sits
+   next to it into <drive>:/wad/, the folder YAWM ModMii Edition opens by itself. */
+static void installer(const char *self)
+{
+    const char *colon = strchr(self, ':');
+    const char *slash = strrchr(self, '/');
+    char dev[8], src[256], dst[64];
+    if (!colon || !slash || colon - self > 4) {
+        show("    Unknown location. Copy Wii-Store-Channel.wad to the wad folder by hand.");
+        back_to_loader();
+    }
+    snprintf(dev, sizeof dev, "%.*s", (int)(colon - self), self);
+    if (!strcmp(dev, "sd")) fatMountSimple("sd", &__io_wiisd);
+    else
+        for (int i = 0; i < 30; i++) {
+            if (__io_usbstorage.startup() && __io_usbstorage.isInserted() && fatMountSimple("usb", &__io_usbstorage)) break;
+            usleep(200000);
+        }
+    snprintf(src, sizeof src, "%.*s/Wii-Store-Channel.wad", (int)(slash - self), self);
+    snprintf(dst, sizeof dst, "%s:/wad", dev);
+    mkdir(dst, 0777);
+    snprintf(dst, sizeof dst, "%s:/wad/Wii-Store-Channel.wad", dev);
+    FILE *in = fopen(src, "rb"), *out = in ? fopen(dst, "wb") : NULL;
+    bool ok = in && out;
+    static char buf[32768];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) ok = false;
+    if (in) fclose(in);
+    if (out && fclose(out)) ok = false;
+    char msg[512];
+    if (ok)
+        snprintf(msg, sizeof msg,
+                 "    Wii-Store-Channel.wad is ready in %s:/wad/\n\n"
+                 "    Now open YAWM ModMii Edition and choose the %s.\n"
+                 "    The wad folder opens by itself: select Wii-Store-Channel.wad,\n"
+                 "    press A, then A again to install the Wii Store channel.",
+                 dev, strcmp(dev, "sd") ? "USB drive" : "SD card");
+    else
+        snprintf(msg, sizeof msg, "    Could not copy the WAD to %s:/wad/.\n    Is the drive full or locked?", dev);
+    show(msg);
+    back_to_loader();
+}
+
+int main(int argc, char **argv)
 {
     /* Video first: waiting for a retrace without it never returns. */
     VIDEO_Init();
+    if (argc > 0 && argv[0] && strstr(argv[0], "wiistore-channel")) installer(argv[0]);
     STEP("    start");
     static const char *paths[] = {"sd:/apps/wii-store/boot.dol", "usb:/apps/wii-store/boot.dol"};
     bool sd = fatMountSimple("sd", &__io_wiisd);
