@@ -16,6 +16,8 @@ jobs:
           make -C channel/forwarder EXTRA_CFLAGS=-DFWD_DEBUG TARGET=forwarder-debug
           rm -rf channel/forwarder/build
           make -C channel/forwarder
+          make -C channel/esdiag
+          cp channel/esdiag/esdiag.dol channel/forwarder/
       - uses: actions/upload-artifact@v4
         with:
           name: Wii-Store-Homebrew
