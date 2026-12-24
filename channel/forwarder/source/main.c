@@ -194,7 +194,10 @@ int main(int argc, char **argv)
     if (usb) fatUnmount("usb:");
     __io_wiisd.shutdown();
     __io_usbstorage.shutdown();
-    /* No IOS reload: Wii Store keeps the channel's IOS and hardware access. */
+    /* Hand over a fresh IOS, as the Homebrew Channel and Wii Store's own loader do:
+       otherwise the USB port stays held and Wii Store cannot mount the drive again. */
+    USB_Deinitialize();
+    IOS_ReloadIOS(IOS_GetVersion());
     VIDEO_SetBlack(true);
     VIDEO_Flush();
     VIDEO_WaitVSync();
