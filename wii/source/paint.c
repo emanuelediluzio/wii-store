@@ -28,10 +28,10 @@ void paint_init(void)
 {
     VIDEO_Init();
     GXRModeObj *m = VIDEO_GetPreferredMode(NULL);
-    /* Stretch the 640-pixel picture over the whole 720-pixel TV line: otherwise the
-       TV shows a black bar on each side. */
-    m->viWidth = 720;
-    m->viXOrigin = 0;
+    /* A little wider than 640 so the black edges of the 720-pixel TV line fall into the
+       TV's overscan, without stretching the picture visibly (720 looked too wide). */
+    m->viWidth = 680;
+    m->viXOrigin = (VI_MAX_WIDTH_NTSC - 680) / 2;
     for (int i = 0; i < 2; i++) {
         buffers[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(m));
         VIDEO_ClearFrameBuffer(m, buffers[i], COLOR_BLACK);
