@@ -54,7 +54,7 @@ title.ticket.load(bytes(ticket))
 title.ticket.signature_issuer = "Root-CA00000001-XS00000003"
 title.ticket.title_key_enc = encrypt_title_key(secrets.token_bytes(16), 0, tid)
 title.ticket.ticket_id = secrets.token_bytes(8)
-title.ticket.content_access_permissions = bytes([3]) + bytes(63)
+title.ticket.content_access_permissions = b"\xff" * 64  # like retail tickets; real ES checks this, Dolphin does not
 manifest = bytearray(0x1e4)
 manifest[:4] = (0x10001).to_bytes(4)
 manifest[0x184:0x18c] = bytes.fromhex("000000010000003a")  # IOS58, on every Wii Menu 4.3
