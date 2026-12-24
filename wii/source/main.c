@@ -455,91 +455,27 @@ static bool ensure_net(void)
 static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t **out, int *out_count);
 static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
-static ws_hb_catalog_t *shop_hb;
-static int by_release(const void *p, const void *q)
-{
-    const ws_homebrew_t *a = &shop_hb->apps[*(const int *)p], *b = &shop_hb->apps[*(const int *)q];
-    return a->released < b->released ? 1 : a->released > b->released ? -1 : 0;
-}
 
-/* Games Shop on the Wii alone: your games, then free homebrew games from Open Shop Channel. */
+/* Games Shop: the disc and your games on the drive. Homebrew games live in Open Shop Channel. */
 static void run_games_shop(const ws_config_t *cfg, ws_storage_t *dev)
 {
-    static const char *picks[] = {"supertux", "cavestory", "VVVVVV", "neverball", "openttd",
-                                  "ClassiCube", "abuse", "chromono", "tetwiis", "SpaceCadetPinball"};
-    ws_hb_catalog_t hb;
-    memset(&hb, 0, sizeof hb);
-    covers_open(dev->root);
-    if (!ensure_net() || fetch_homebrew("", "", "games", &hb) != 0) {
-        memset(&hb, 0, sizeof hb);
-        ui_message("Homebrew games are unavailable right now.\nYour own games are still here.");
-        ui_wait_button();
-    }
-    static int newest[16], chosen[16];
-    int nrow[2] = {0, 0};
-    int order[512], n = hb.count < 512 ? hb.count : 512;
-    for (int i = 0; i < n; i++) order[i] = i;
-    shop_hb = &hb;
-    qsort(order, n, sizeof *order, by_release);
-    for (int i = 0; i < n && nrow[0] < 12; i++) newest[nrow[0]++] = order[i];
-    for (unsigned k = 0; k < sizeof picks / sizeof *picks && nrow[1] < 16; k++)
-        for (int i = 0; i < hb.count; i++)
-            if (!strcasecmp(hb.apps[i].name, picks[k])) { chosen[nrow[1]++] = i; break; }
-    const int *const rows[2] = {newest, chosen};
-    int row = 0, col = 0;
+    int sel = 0;
     for (;;) {
         ws_installed_t *mine;
         int count;
-        if (!load_library(dev, "Games Shop", &mine, &count)) break;
-        /* Only games here: homebrew apps live in My games. */
+        if (!load_library(dev, "Games Shop", &mine, &count)) return;
         int games = 0;
         for (int i = 0; i < count; i++)
             if (strcmp(mine[i].platform, "app")) mine[games++] = mine[i];
-        int k = ui_games_shop(mine, games, &hb, rows, nrow, dev, &row, &col);
-        if (k >= 0 && k < 1000) {
-            ws_installed_t cur = mine[k];
+        int k = ui_games_grid(mine, games, dev, &sel);
+        if (k < 0) {
             free(mine);
-            open_item(cfg, dev, cur);
-            continue;
+            return;
         }
+        ws_installed_t cur = mine[k];
         free(mine);
-        if (k == -1) break;
-        ws_config_t own = *cfg;
-        own.server[0] = 0; /* homebrew games always come straight from Open Shop Channel */
-        if (k == -2) { run_homebrew_in(&own, dev, "games", ""); continue; }
-        if (k == -3) {
-            char q[64] = "";
-            if (ui_input_text("Search homebrew games", q, sizeof q) && *q) run_homebrew_in(&own, dev, "games", q);
-            continue;
-        }
-        const ws_homebrew_t *app = &hb.apps[k - 1000];
-        storage_refresh_free(dev);
-        if (!ui_hb_detail(app, dev, "")) continue;
-        if (app->installed_size && app->installed_size + 67108864ULL > dev->free_bytes) {
-            ui_message("Not enough space on %s.", dev->name);
-            ui_wait_button();
-            continue;
-        }
-        int rc = homebrew_install("", app, dev->root, ui_progress, NULL);
-        storage_refresh_free(dev);
-        if (rc) {
-            ui_message(rc == -2 ? "Cancelled." : "Could not install %s.", app->display_name);
-            ui_wait_button();
-            continue;
-        }
-        ui_message("%s is installed.\n\nPress A to play now, B to stay in the shop.", app->display_name);
-        if (ui_wait_button() == BTN_A) {
-            ws_installed_t it;
-            memset(&it, 0, sizeof it);
-            snprintf(it.name, sizeof it.name, "%s", app->name);
-            snprintf(it.platform, sizeof it.platform, "app");
-            snprintf(it.path, sizeof it.path, "%sapps/%s", dev->root, app->name);
-            ui_message("Starting %s...", app->display_name);
-            ui_message("%s", play_installed(&it, dev));
-            ui_wait_button();
-        }
+        open_item(cfg, dev, cur);
     }
-    homebrew_free(&hb);
 }
 
 static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)

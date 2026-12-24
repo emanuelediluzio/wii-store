@@ -2444,3 +2444,66 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
         present();
     }
 }
+
+/* Games Shop: the disc and the games on the drive as a grid of box covers. */
+int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io)
+{
+    const int cols = 5, page = 10;
+    int sel = clamp(*sel_io, n);
+    covers_open(dev->root);
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int top = sel / page * page, hover = -1;
+        for (int i = 0; i < page && top + i < n; i++)
+            if (hit(44 + i % cols * 112, 88 + i / cols * 166, 104, 146)) hover = top + i;
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        *sel_io = sel;
+        if (b == BTN_HOME || b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(0, 420, 140, 60))) return -1;
+        if (b == BTN_A && n && (!pointing() || hover >= 0 || hit(460, 420, 180, 60))) return sel;
+        sel = move_grid(sel, n, b, cols, page);
+
+        background("Games Shop", dev);
+        if (!n) {
+            panel(60, 150, 520, 150, 22, false);
+            center(320, 186, 21, INK, "No games yet", 480);
+            center(320, 224, 16, MUTED, "Insert a disc, or copy your own discs to the drive", 480);
+            center(320, 250, 16, MUTED, "with USB Loader GX. Homebrew games are in Open Shop Channel.", 500);
+        }
+        top = sel / page * page;
+        for (int i = 0; i < page && top + i < n; i++) {
+            const ws_installed_t *it = &mine[top + i];
+            bool on = top + i == sel;
+            float x = 48 + i % cols * 112, y = 92 + i / cols * 166 - (on ? 5 : 0);
+            GXTexObj *tex = it->id[0] ? box_cover(it->id) : NULL;
+            if (on) box(x - 5, y - 5, 106, 144, 12, AQUA);
+            if (tex) picture(tex, x, y, 96, 134, WHITE);
+            else {
+                panel(x, y, 96, 134, 12, on);
+                center(x + 48, y + 56, 13, INK, it->name, 90);
+            }
+            if (disc_item(it)) {
+                box(x + 6, y + 110, 84, 18, 9, BLUE);
+                center(x + 48, y + 111, 12, WHITE, "In drive", 80);
+            }
+            center(x + 48, y + 142, 13, on ? BLUE : INK, it->name, 104);
+        }
+        if (n > page) {
+            char pg[24];
+            snprintf(pg, sizeof pg, "%d / %d", sel / page + 1, (n + page - 1) / page);
+            label(560, 62, 14, MUTED, pg, 70);
+        }
+        if (n) {
+            const ws_installed_t *it = &mine[sel];
+            char info[140];
+            snprintf(info, sizeof info, "%s   /   %s", it->name,
+                     disc_item(it) ? "in the drive" : !strcmp(it->platform, "gamecube") ? "GameCube" : "Wii");
+            label(50, 62, 14, MUTED, info, 490);
+        }
+        foot();
+        badge(22, 439, "B", "Back");
+        if (n > page) badge(200, 439, "+", "Next page");
+        badge(491, 439, "A", "Play");
+        present();
+    }
+}
