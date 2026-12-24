@@ -28,10 +28,14 @@ def panel(name, material, x, y, w, h):
 
 panel("sky", 0, 0, 0, layout.Width, layout.Height)
 unit = 0.45 if icon else 1.65
+# Half the tile pitch. The Wii Menu draws these tiles narrower than their pane
+# (about 0.8) while keeping the spacing, so columns go closer than rows to look
+# as tight as the logo, measured on the rendered menu.
+half_x, half_y = 21.5, 27
 heights = []
 for i in range(4):
-    x = (-28 if i % 2 == 0 else 28) * unit
-    y = (11 if icon else 58) + (28 if i < 2 else -28) * unit
+    x = (-half_x if i % 2 == 0 else half_x) * unit
+    y = (11 if icon else 58) + (half_y if i < 2 else -half_y) * unit
     heights.append(y)
     panel("tile%d" % i, 2 if i == 1 else 1, x, y, 48 * unit, 48 * unit)
 
