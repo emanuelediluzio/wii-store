@@ -24,6 +24,9 @@ use std::{
 };
 
 struct App {
+    frames: u32,
+    /// Remote Play tab, created the first time it is opened.
+    remote: Option<wrp::ui::App>,
     player: player::Player,
     chat: friends::Chat,
     preview: preview::Preview,
@@ -48,8 +51,15 @@ impl App {
             .ok()
             .filter(|s| uuid::Uuid::parse_str(s).is_ok())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+        let mut preview: preview::Preview = Default::default();
+        // WIISTORE_TAB=5 opens a tab at start (for screenshots and tests).
+        if let Some(tab) = std::env::var("WIISTORE_TAB").ok().and_then(|t| t.parse().ok()) {
+            preview.tab = tab;
+        }
         Self {
-            preview: Default::default(),
+            frames: 0,
+            remote: None,
+            preview,
             player: player::Player::new(&home),
             chat: friends::Chat::new(&home),
             online: false,
@@ -97,8 +107,35 @@ impl App {
         format!("http://{}:8090/{}", self.ip, self.key)
     }
 }
+/// For checking the window: WIISTORE_SCREENSHOT=<png> saves a picture of it and quits.
+fn screenshot(ctx: &egui::Context, frames: &mut u32) {
+    let Some(path) = std::env::var_os("WIISTORE_SCREENSHOT") else { return };
+    *frames += 1;
+    ctx.request_repaint();
+    if *frames == 240 {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+    }
+    let shot = ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+            _ => None,
+        })
+    });
+    if let Some(img) = shot {
+        let _ = image::save_buffer(
+            path,
+            img.as_raw(),
+            img.width() as u32,
+            img.height() as u32,
+            image::ColorType::Rgba8,
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        screenshot(ctx, &mut self.frames);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -108,6 +145,27 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::symmetric(28, 14))
                     .show(ui, |ui| {
                         self.preview.transfer(ui);
+                        if self.preview.tab == 5 {
+                            // The rest of the app is in English.
+                            if std::env::var_os("WRP_LANG").is_none() {
+                                std::env::set_var("WRP_LANG", "en");
+                            }
+                            let remote = self
+                                .remote
+                                .get_or_insert_with(|| wrp::ui::App::with_context(ctx, false));
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.set_max_width(ui.available_width().min(980.));
+                                        ui.with_layout(
+                                            egui::Layout::top_down(egui::Align::Min),
+                                            |ui| remote.embedded(ui),
+                                        );
+                                    });
+                                });
+                            return;
+                        }
                         if self.preview.tab == 4 {
                             crate::theme::panel().show(ui, |ui| {
                                 self.chat.show(
@@ -457,8 +515,8 @@ impl App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1050., 790.])
-            .with_min_inner_size([940., 670.])
+            .with_inner_size([1100., 790.])
+            .with_min_inner_size([1020., 670.])
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png"))
                     .expect("Wii Store icon"),
@@ -471,11 +529,12 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::setup(&cc.egui_ctx);
-            Ok(Box::new(App::new(
+            let home = std::env::var_os("WIISTORE_HOME").map(PathBuf::from).unwrap_or_else(|| {
                 dirs::data_local_dir()
                     .expect("No app data directory")
-                    .join("WiiStore"),
-            )))
+                    .join("WiiStore")
+            });
+            Ok(Box::new(App::new(home)))
         }),
     )
 }

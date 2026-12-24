@@ -12,6 +12,8 @@ Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel o
 - **Friends**: friend codes that work anywhere, a profile page, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
 - **Channel**: an optional Wii Menu channel with its own banner and animation. With it, leaving a Wii game brings you back to Wii Store.
 
+**Remote Play** (desktop app, *Remote Play* tab): wake your Wii from standby, play its games in Dolphin with the Wii's own saves, and send your progress back to the console when you close Dolphin. It needs a home server and a prepared Wii; see [remote-play/](remote-play/README.md), merged from [wii-remote-play](https://github.com/emanuelediluzio/wii-remote-play).
+
 A computer is optional. The desktop app for Windows, macOS and Linux shares the folders where you keep your own games, pairs with the Wii by address and a six-digit code, and plays games in Dolphin.
 
 New to Wii Store? Read the **[Wii guide](docs/wii-guide.md)**.

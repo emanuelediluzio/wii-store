@@ -204,13 +204,15 @@ pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     let mut next = tab;
-    let mut x = r.center().x - 269.;
+    // Centred, but never over the "Wii Store" title on the left.
+    let mut x = (r.center().x - 334.).max(r.left() + 212.);
     for (i, (name, width)) in [
         ("Shared folders", 144.),
         ("Roms Games Shop", 193.),
         ("Homebrew", 110.),
         ("My games", 108.),
         ("Friends", 90.),
+        ("Remote Play", 126.),
     ]
     .into_iter()
     .enumerate()

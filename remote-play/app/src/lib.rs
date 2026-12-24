@@ -5,6 +5,7 @@ pub mod games;
 pub mod saves;
 pub mod session;
 pub mod settings;
+pub mod ui;
 
 pub type Res<T> = Result<T, String>;
 
