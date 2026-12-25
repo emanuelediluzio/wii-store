@@ -13,6 +13,8 @@
 #include <wiiuse/wpad.h>
 #include <sys/stat.h>
 
+#include "../../../wii/source/ios_handoff.h"
+
 extern const u8 relocate_begin[], relocate_end[];
 
 typedef struct {
@@ -183,7 +185,7 @@ int main(int argc, char **argv)
     char *args = (char *)stub + 512;
     int size = snprintf(args, 200, "%s", path) + 1;
     /* argv[1] names this forwarder build, so Wii Store can show which channel started it. */
-    size += snprintf(args + size, 32, "channel=3") + 1;
+    size += snprintf(args + size, 32, "channel=4") + 1;
     args[size++] = 0;
     struct __argv hdr = {.argvMagic = ARGV_MAGIC, .commandLine = args, .length = size};
     memcpy(slot, &hdr, sizeof hdr);
@@ -199,7 +201,7 @@ int main(int argc, char **argv)
     /* Hand over a fresh IOS, as the Homebrew Channel and Wii Store's own loader do:
        otherwise the USB port stays held and Wii Store cannot mount the drive again. */
     USB_Deinitialize();
-    IOS_ReloadIOS(IOS_GetVersion());
+    ios_handoff();
     VIDEO_SetBlack(true);
     VIDEO_Flush();
     VIDEO_WaitVSync();
