@@ -6,6 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::{fs, thread};
 use wrp::api::Server;
@@ -96,9 +97,19 @@ fn wii_to_dolphin_and_back() {
     disc[0x200..0x206].copy_from_slice(b"SVMP01");
     disc[0x218..0x21C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
     disc[0x220..0x229].copy_from_slice(b"Test Game");
-    fs::write(library.join("SVMP01.wbfs"), disc).unwrap();
-    let games = scan(&env.dir.join("games"));
-    assert_eq!((games.len(), games[0].title.as_str()), (1, "Test Game"));
+    fs::write(library.join("SVMP01.wbfs"), &disc).unwrap();
+    // The same game twice counts once; RVZ images keep the disc header at 0x58.
+    let more = env.dir.join("more");
+    fs::create_dir_all(&more).unwrap();
+    let mut rvz = b"RVZ\x01".to_vec();
+    rvz.resize(0x58, 0);
+    rvz.extend_from_slice(&disc[0x200..0x260]);
+    fs::write(more.join("copy.rvz"), &rvz).unwrap();
+    rvz[0x58..0x5E].copy_from_slice(b"SVMP02");
+    fs::write(more.join("other.rvz"), &rvz).unwrap();
+    let games = scan(&[env.dir.join("games"), more, env.dir.join("missing")]);
+    assert_eq!(games.iter().map(|g| (g.id.as_str(), g.title.as_str())).collect::<Vec<_>>(),
+        [("SVMP01", "Test Game"), ("SVMP02", "Test Game")]);
 
     // "Dolphin": expects the Wii's save, then makes progress. $2 = -u folder
     let dolphin = env.dir.join("dolphin.sh");
@@ -113,8 +124,14 @@ fn wii_to_dolphin_and_back() {
         dolphin_user: env.dir.join("user"),
         ..Settings::default()
     };
-    let s = Session::default();
+    let calls = Arc::new(Mutex::new(vec![]));
+    let log = calls.clone();
+    let s = Session {
+        hook: Some(Arc::new(move |g, time| log.lock().unwrap().push((g.id.clone(), time.is_some())))),
+        ..Default::default()
+    };
     s.run(&cfg, &games[0]);
+    assert_eq!(*calls.lock().unwrap(), [("SVMP01".into(), false), ("SVMP01".into(), true)]);
     assert_eq!(*s.end.lock().unwrap(), Some(End::Finished));
     let steps = s.steps.lock().unwrap().clone();
     assert_eq!(steps.iter().map(|x| x.0).collect::<Vec<_>>(),

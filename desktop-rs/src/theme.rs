@@ -40,6 +40,8 @@ pub fn setup(ctx: &Context) {
             .insert(TextStyle::Body, FontId::proportional(15.));
         s.text_styles
             .insert(TextStyle::Button, FontId::new(15., heavy()));
+        s.text_styles
+            .insert(TextStyle::Small, FontId::proportional(13.));
         s.visuals.override_text_color = Some(INK);
         s.visuals.selection.bg_fill = BLUE;
         s.visuals.selection.stroke = Stroke::new(1_f32, WHITE);

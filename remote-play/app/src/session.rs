@@ -6,7 +6,7 @@ use crate::settings::Settings;
 use crate::{msg, Res};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,9 @@ pub enum End {
     Failed(String),
 }
 
+/// Told when Dolphin starts (None) and when it closes (how long it ran).
+pub type Hook = Arc<dyn Fn(&Game, Option<Duration>) + Send + Sync>;
+
 #[derive(Default)]
 pub struct Session {
     pub steps: Mutex<Vec<(Step, State)>>,
@@ -44,6 +47,7 @@ pub struct Session {
     /// Stop waiting for the Wii and use the saves already on the server.
     pub skip_wait: AtomicBool,
     pub cancel: AtomicBool,
+    pub hook: Option<Hook>,
 }
 
 impl Session {
@@ -116,7 +120,14 @@ impl Session {
         }
         cmd.arg("-e").arg(&game.path).stdout(Stdio::null()).stderr(Stdio::null());
         let started = Instant::now();
-        let status = cmd.spawn().map_err(|e| format!("Dolphin: {e}"))?.wait().map_err(msg)?;
+        let mut child = cmd.spawn().map_err(|e| format!("Dolphin: {e}"))?;
+        if let Some(hook) = &self.hook {
+            hook(game, None);
+        }
+        let status = child.wait().map_err(msg)?;
+        if let Some(hook) = &self.hook {
+            hook(game, Some(started.elapsed()));
+        }
         if !status.success() && started.elapsed() < Duration::from_secs(5) {
             return Err(format!("Dolphin closed at once ({status})"));
         }

@@ -12,7 +12,7 @@ Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel o
 - **Friends**: friend codes that work anywhere, a profile page, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
 - **Channel**: an optional Wii Menu channel with its own banner and animation. With it, leaving a Wii game brings you back to Wii Store.
 
-**Remote Play** (desktop app, *Remote Play* tab): wake your Wii from standby, play its games in Dolphin with the Wii's own saves, and send your progress back to the console when you close Dolphin. It needs a home server and a prepared Wii; see [remote-play/](remote-play/README.md), merged from [wii-remote-play](https://github.com/emanuelediluzio/wii-remote-play).
+**Remote Play** (desktop app, *Remote Play* tab): wake your Wii from standby, play its games in Dolphin with the Wii's own saves, and send your progress back to the console when you close Dolphin. It uses the same games folders and Dolphin as *My games*. It needs a home server and a prepared Wii; see [remote-play/](remote-play/README.md), merged from [wii-remote-play](https://github.com/emanuelediluzio/wii-remote-play).
 
 A computer is optional. The desktop app for Windows, macOS and Linux shares the folders where you keep your own games, pairs with the Wii by address and a six-digit code, and plays games in Dolphin.
 
@@ -48,7 +48,7 @@ These builds lack a publisher certificate. The Mac app is ad hoc signed and has 
 | **macOS · Browse the catalog** | **macOS · Explore homebrew** |
 | ![Wii covers and search filters on Mac](assets/screenshots/mac-shop.jpg) | ![Open Shop Channel apps on Mac](assets/screenshots/mac-homebrew.jpg) |
 
-The desktop screenshots use sample folders and a loopback address. Windows and Linux captures show the application content without window borders. On Linux, an X11 session needs the XKB Common X11 runtime (on Ubuntu, `libxkbcommon-x11-0`).
+The desktop screenshots use sample folders and example addresses. Windows, Linux and the newer macOS captures show the application content without window borders. On Linux, an X11 session needs the XKB Common X11 runtime (on Ubuntu, `libxkbcommon-x11-0`).
 
 ### On the Wii
 
@@ -148,6 +148,18 @@ Tested in Dolphin 2609b with a synthetic GameCube image and a Wii image set as t
 **My games** on the desktop indexes the shared folders and shows the same 3D covers. Choose **Choose Dolphin…** once, then **Play in Dolphin** on any title, or **Open game…** for a file outside the library. The **Music** row plays the Wii Store loop, any MP3 or WAV you pick, or nothing.
 
 ![Desktop library with Play in Dolphin buttons](assets/screenshots/desktop-my-games.jpg)
+
+### With your Wii's saves (Remote Play)
+
+Open a game in **My games** and choose **Play with Wii saves**, or pick it in the **Remote Play** tab. Wii Store wakes the Wii from standby, gets its latest saves, starts Dolphin, and sends your progress back when you close it. The first time, Remote Play only asks for the address of your home server: games folders and Dolphin are the ones you already chose. Play time, ratings and "now playing" count as usual.
+
+| Choose how to play | Remote Play library |
+| --- | --- |
+| ![Game page with Play in Dolphin and Play with Wii saves](assets/screenshots/desktop-game.jpg) | ![Remote Play tab connected to the home server](assets/screenshots/desktop-remote-play.jpg) |
+| **Waking the Wii and getting the saves** | |
+| ![Remote Play steps, from waking the Wii to sending the saves home](assets/screenshots/desktop-remote-session.jpg) | |
+
+**Play in Dolphin** keeps using your usual Dolphin saves. Remote Play has its own Dolphin data folder, so the two never mix. The [Remote Play guide](remote-play/README.md) explains how to prepare the home server and the Wii.
 
 ## Friends and chat
 

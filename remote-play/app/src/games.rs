@@ -1,4 +1,4 @@
-//! Your own disc images on this computer (.iso and .wbfs).
+//! Your own disc images on this computer (.iso, .wbfs and .rvz).
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ pub fn read_disc(path: &Path) -> Option<Game> {
     let base = match ext.as_str() {
         "iso" => 0,
         "wbfs" => 0x200,
+        "rvz" => 0x58,
         _ => return None,
     };
     let mut h = [0u8; 0x60];
@@ -41,7 +42,7 @@ pub fn read_disc(path: &Path) -> Option<Game> {
     Some(Game { title: if title.is_empty() { id.clone() } else { title }, id, gamecube: !wii, path: path.into() })
 }
 
-pub fn scan(folder: &Path) -> Vec<Game> {
+pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
     fn walk(dir: &Path, depth: u8, out: &mut Vec<Game>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
         for e in entries.flatten() {
@@ -54,7 +55,9 @@ pub fn scan(folder: &Path) -> Vec<Game> {
         }
     }
     let mut out = Vec::new();
-    walk(folder, 0, &mut out);
+    for folder in folders {
+        walk(folder, 0, &mut out);
+    }
     out.sort_by(|a, b| (a.title.to_lowercase(), &a.id).cmp(&(b.title.to_lowercase(), &b.id)));
     out.dedup_by(|a, b| a.id == b.id);
     out

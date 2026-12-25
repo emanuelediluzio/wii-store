@@ -67,7 +67,12 @@ impl App {
             home,
             roots,
             key,
-            ip: local_ip_address::local_ip().unwrap_or_else(|_| [127, 0, 0, 1].into()),
+            // WIISTORE_IP hides the real address in screenshots.
+            ip: std::env::var("WIISTORE_IP")
+                .ok()
+                .and_then(|ip| ip.parse().ok())
+                .or_else(|| local_ip_address::local_ip().ok())
+                .unwrap_or_else(|| [127, 0, 0, 1].into()),
             active: None,
             status: String::new(),
         }
@@ -103,6 +108,36 @@ impl App {
         self.active = Some(session.start(self.ip)?);
         Ok(())
     }
+    /// Remote Play, started the first time it is needed, with this app's folders and Dolphin.
+    fn remote(&mut self, ctx: &egui::Context) -> &mut wrp::ui::App {
+        // The rest of the app is in English.
+        if self.remote.is_none() && std::env::var_os("WRP_LANG").is_none() {
+            std::env::set_var("WRP_LANG", "en");
+        }
+        let host = wrp::ui::Host {
+            folders: player::Player::folders(
+                &self.home,
+                &self.roots,
+                self.preview.destination.as_ref(),
+            ),
+            dolphin: self.player.dolphin(),
+        };
+        let remote = self.remote.get_or_insert_with(|| {
+            let mut app = wrp::ui::App::with_context(ctx, false);
+            // Play time and "now playing" count here as in My games.
+            app.on_play(Arc::new(|g, time| match time {
+                None => {
+                    let platform = if g.gamecube { "gamecube" } else { "wii" };
+                    stats::started(&g.id, &g.title, platform);
+                    friends::announce(&g.title);
+                }
+                Some(t) => stats::played(&g.id, t.as_secs()),
+            }));
+            app
+        });
+        remote.set_host(ctx, host);
+        remote
+    }
     fn url(&self) -> String {
         format!("http://{}:8090/{}", self.ip, self.key)
     }
@@ -112,7 +147,9 @@ fn screenshot(ctx: &egui::Context, frames: &mut u32) {
     let Some(path) = std::env::var_os("WIISTORE_SCREENSHOT") else { return };
     *frames += 1;
     ctx.request_repaint();
-    if *frames == 240 {
+    // WIISTORE_FRAMES waits longer, for pages that load from the network.
+    let wait = std::env::var("WIISTORE_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(240);
+    if *frames == wait {
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
     }
     let shot = ctx.input(|i| {
@@ -146,13 +183,7 @@ impl eframe::App for App {
                     .show(ui, |ui| {
                         self.preview.transfer(ui);
                         if self.preview.tab == 5 {
-                            // The rest of the app is in English.
-                            if std::env::var_os("WRP_LANG").is_none() {
-                                std::env::set_var("WRP_LANG", "en");
-                            }
-                            let remote = self
-                                .remote
-                                .get_or_insert_with(|| wrp::ui::App::with_context(ctx, false));
+                            let remote = self.remote(ctx);
                             egui::ScrollArea::vertical()
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
@@ -183,6 +214,16 @@ impl eframe::App for App {
                                 &self.roots,
                                 self.preview.destination.as_ref(),
                             );
+                            if let Some(g) = self.player.remote.take() {
+                                let game = wrp::games::Game {
+                                    id: g.id,
+                                    title: g.title,
+                                    gamecube: g.platform == "gamecube",
+                                    path: g.source,
+                                };
+                                self.remote(ctx).play_game(ctx, game);
+                                self.preview.tab = 5;
+                            }
                             return;
                         }
                         if self.preview.store(ui, &self.home, &self.roots) {

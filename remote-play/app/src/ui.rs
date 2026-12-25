@@ -16,19 +16,27 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::api::{Server, Status, WiiGame};
 use crate::games::{scan, Game};
-use crate::session::{End, Session, State, Step, WAKE_TIMEOUT};
+use crate::session::{End, Hook, Session, State, Step, WAKE_TIMEOUT};
 use crate::settings::Settings;
 use crate::Res;
 
 pub const ICON: &[u8] = include_bytes!("../assets/icon.png");
-const BLUE: Color32 = Color32::from_rgb(0x1d, 0x7f, 0xe0);
-const INK: Color32 = Color32::from_rgb(0x24, 0x32, 0x45);
-const SOFT: Color32 = Color32::from_rgb(0x6a, 0x7b, 0x90);
-const PAGE: Color32 = Color32::from_rgb(0xee, 0xf3, 0xf8);
-const LINE: Color32 = Color32::from_rgb(0xd5, 0xdf, 0xea);
+const BLUE: Color32 = Color32::from_rgb(0, 107, 200);
+const INK: Color32 = Color32::from_rgb(20, 52, 88);
+const SOFT: Color32 = Color32::from_rgb(70, 103, 135);
+const PAGE: Color32 = Color32::from_rgb(231, 246, 255);
+const LINE: Color32 = Color32::from_rgb(196, 228, 245);
 const GREEN: Color32 = Color32::from_rgb(0x1f, 0x9d, 0x55);
 const AMBER: Color32 = Color32::from_rgb(0xb8, 0x6e, 0x00);
 const RED: Color32 = Color32::from_rgb(0xc8, 0x32, 0x32);
+
+/// What the app that embeds this one already knows, so nobody chooses it twice:
+/// the games folders and Dolphin. Settings then only asks for the home server.
+#[derive(Clone, Default, PartialEq)]
+pub struct Host {
+    pub folders: Vec<PathBuf>,
+    pub dolphin: Option<PathBuf>,
+}
 
 /// English or Italian, from the system language (WRP_LANG overrides it).
 fn t(en: &'static str, it: &'static str) -> &'static str {
@@ -44,7 +52,7 @@ type Choice = (u64, String, f64);
 
 enum Event {
     Status(String, Res<(Status, Vec<(String, Vec<Choice>)>)>),
-    Games(PathBuf, Vec<Game>),
+    Games(Vec<PathBuf>, Vec<Game>),
     Cover(String, Option<egui::ColorImage>),
     Woken(bool, Res<f64>),
     Resolved(Res<()>),
@@ -74,6 +82,8 @@ pub struct App {
     notice: Option<(Color32, String)>,
     logo: TextureHandle,
     shot: Option<(PathBuf, u32)>,
+    host: Option<Host>,
+    hook: Option<Hook>,
     /// `--play RMCP01`: start this game as soon as the library is read.
     autoplay: Option<String>,
 }
@@ -132,7 +142,7 @@ fn clock(d: Duration) -> String {
 }
 
 fn primary(text: &str) -> Button<'_> {
-    Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(BLUE).min_size(vec2(0.0, 32.0))
+    Button::new(RichText::new(text).color(Color32::WHITE).strong()).fill(BLUE).min_size(vec2(0.0, 32.0)).corner_radius(16)
 }
 
 fn open_folder(dir: &std::path::Path) -> Res<()> {
@@ -170,8 +180,8 @@ fn card() -> Frame {
     Frame::new()
         .fill(Color32::WHITE)
         .stroke(Stroke::new(1.0_f32, LINE))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(Margin::same(16))
 }
 
 impl App {
@@ -242,6 +252,8 @@ impl App {
             order: None,
             notice: None,
             logo,
+            host: None,
+            hook: None,
             autoplay: std::env::args().skip_while(|a| a != "--play").nth(1),
             shot: std::env::var_os("WRP_SCREENSHOT").map(|p| (p.into(), 0)),
         };
@@ -259,14 +271,69 @@ impl App {
     }
 
     fn rescan(&mut self, ctx: &egui::Context) {
-        let dir = self.cfg.library.clone();
-        if dir.is_dir() {
+        let dirs = self.folders();
+        if dirs.iter().any(|d| d.is_dir()) {
             self.scanning = true;
             self.spawn(ctx, move || {
-                let games = scan(&dir);
-                Event::Games(dir, games)
+                let games = scan(&dirs);
+                Event::Games(dirs, games)
             });
+        } else {
+            self.scanning = false;
+            self.games.clear();
         }
+    }
+
+    fn folders(&self) -> Vec<PathBuf> {
+        self.host.as_ref().map_or_else(|| vec![self.cfg.library.clone()], |h| h.folders.clone())
+    }
+
+    /// The settings a game is played with: the host's Dolphin replaces ours.
+    fn with_host(&self, cfg: &Settings) -> Settings {
+        let mut cfg = cfg.clone();
+        if let Some(h) = &self.host {
+            cfg.dolphin = h.dolphin.clone().unwrap_or_default();
+        }
+        cfg
+    }
+
+    /// Enough to play: embedded, the folders may still be empty.
+    fn enough(&self, cfg: &Settings) -> bool {
+        match &self.host {
+            Some(_) => !cfg.server.trim().is_empty(),
+            None => cfg.ready(),
+        }
+    }
+
+    /// Embedded: call it every frame; it does something only when the host's choices change.
+    pub fn set_host(&mut self, ctx: &egui::Context, host: Host) {
+        if self.host.as_ref() == Some(&host) {
+            return;
+        }
+        let first = self.host.is_none();
+        self.host = Some(host);
+        if first && self.enough(&self.cfg) {
+            self.draft = None;
+        }
+        self.rescan(ctx);
+    }
+
+    pub fn on_play(&mut self, hook: Hook) {
+        self.hook = Some(hook);
+    }
+
+    /// Plays `game` with the Wii's saves; false when something is missing (the page says what).
+    pub fn play_game(&mut self, ctx: &egui::Context, game: Game) -> bool {
+        if self.session.is_some() {
+            return true;   // the page shows the game already open
+        }
+        if !self.enough(&self.cfg) {
+            self.draft = Some(self.cfg.clone());
+            self.notice = Some((AMBER, t("Set up your home server first, then press Play again.", "Prima configura il server di casa, poi premi di nuovo Gioca.").into()));
+            return false;
+        }
+        self.play(ctx, game);
+        self.session.is_some()
     }
 
     fn events(&mut self, ctx: &egui::Context) {
@@ -293,7 +360,7 @@ impl App {
                     self.status = Some(Ok(s));
                 }
                 Event::Status(_, Err(e)) => self.status = Some(Err(e)),
-                Event::Games(dir, g) if dir == self.cfg.library => {
+                Event::Games(dirs, g) if dirs == self.folders() => {
                     self.scanning = false;
                     self.games = g;
                     if let Some(id) = self.autoplay.take() {
@@ -331,9 +398,18 @@ impl App {
 
     fn play(&mut self, ctx: &egui::Context, game: Game) {
         self.notice = None;
-        let s = Arc::new(Session::default());
+        let cfg = self.with_host(&self.cfg);
+        if !cfg.dolphin_exe().is_file() {
+            self.notice = Some((AMBER, if self.host.is_some() {
+                t("Choose Dolphin in My games first.", "Prima scegli Dolphin in My games.")
+            } else {
+                t("Choose Dolphin in Settings first.", "Prima scegli Dolphin nelle Impostazioni.")
+            }.into()));
+            return;
+        }
+        let s = Arc::new(Session { hook: self.hook.clone(), ..Default::default() });
         self.session = Some((game.clone(), s.clone()));
-        let (cfg, ctx) = (self.cfg.clone(), ctx.clone());
+        let ctx = ctx.clone();
         thread::spawn(move || {
             s.run(&cfg, &game);
             ctx.request_repaint();
@@ -352,10 +428,16 @@ impl App {
         let ctx = &ui.ctx().clone();
         {
             ui.horizontal(|ui| {
-                ui.image((self.logo.id(), vec2(40.0, 40.0)));
+                if self.host.is_none() {
+                    ui.image((self.logo.id(), vec2(40.0, 40.0)));
+                }
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new("Wii Remote Play").size(19.0).strong());
+                    if self.host.is_some() {
+                        ui.heading("Remote Play");
+                    } else {
+                        ui.label(RichText::new("Wii Remote Play").size(19.0).strong());
+                    }
                     let (color, text) = match &self.status {
                         _ if self.cfg.server.is_empty() => (SOFT, t("Not set up yet", "Da configurare").into()),
                         None => (SOFT, t("Connecting...", "Mi collego...").into()),
@@ -527,6 +609,10 @@ impl App {
                         busy(ui, dot);
                     } else {
                         ui.label(RichText::new(t("No games in this folder", "Nessun gioco in questa cartella")).strong());
+                        if self.host.is_some() {
+                            ui.label(RichText::new(t("Add your games folders under Shared folders.", "Aggiungi le cartelle dei giochi in Shared folders.")).color(SOFT));
+                            return;
+                        }
                         ui.label(RichText::new(self.cfg.library.display().to_string()).color(SOFT));
                         ui.label(RichText::new(t("Put your own .iso or .wbfs backups there, then refresh.", "Mettici le tue copie .iso o .wbfs e poi aggiorna.")).color(SOFT));
                     }
@@ -547,13 +633,13 @@ impl App {
                 ui.label(RichText::new(t(
                     "Games run on this computer. To play one of these here, copy its folder from \"wbfs\" on the Wii's USB drive to your games folder, then refresh.",
                     "I giochi girano su questo computer. Per giocarne uno qui, copia la sua cartella da \"wbfs\", sulla chiavetta della Wii, nella tua cartella dei giochi e poi aggiorna.")).color(SOFT));
-                ui.horizontal(|ui| {
+                if let Some(dir) = self.folders().into_iter().find(|d| d.is_dir()) {
                     if ui.button(t("Open my games folder", "Apri la mia cartella dei giochi")).clicked() {
-                        if let Err(e) = open_folder(&self.cfg.library) {
+                        if let Err(e) = open_folder(&dir) {
                             self.notice = Some((RED, e));
                         }
                     }
-                });
+                }
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
@@ -615,7 +701,9 @@ impl App {
 
     fn setup(&mut self, ui: &mut Ui) {
         let Some(mut d) = self.draft.take() else { return };
-        let first = !self.cfg.ready();
+        let first = !self.enough(&self.cfg);
+        let own = self.host.is_none();
+        let dolphin = self.with_host(&d).dolphin_exe();
         let mut keep = true;
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.vertical_centered(|ui| {
@@ -642,15 +730,19 @@ impl App {
                             ui.add_space(8.0);
                             clicked
                         };
-                        if path_row(ui, t("Games folder", "Cartella dei giochi"), t("Your own .iso and .wbfs backups", "Le tue copie .iso e .wbfs"), &d.library, d.library.is_dir()) {
+                        if own && path_row(ui, t("Games folder", "Cartella dei giochi"), t("Your own .iso and .wbfs backups", "Le tue copie .iso e .wbfs"), &d.library, d.library.is_dir()) {
                             if let Some(p) = rfd::FileDialog::new().pick_folder() {
                                 d.library = p;
                             }
                         }
-                        if path_row(ui, t("Dolphin emulator", "Emulatore Dolphin"), t("Install it from dolphin-emu.org", "Si installa da dolphin-emu.org"), &d.dolphin, d.dolphin_exe().is_file()) {
+                        if own && path_row(ui, t("Dolphin emulator", "Emulatore Dolphin"), t("Install it from dolphin-emu.org", "Si installa da dolphin-emu.org"), &d.dolphin, d.dolphin_exe().is_file()) {
                             if let Some(p) = rfd::FileDialog::new().pick_file() {
                                 d.dolphin = p;
                             }
+                        }
+                        if !own {
+                            ui.label(RichText::new(t("Games and Dolphin are the ones of My games.", "Giochi e Dolphin sono quelli di My games.")).color(SOFT));
+                            ui.add_space(8.0);
                         }
                         if path_row(ui, t("Dolphin's data", "Dati di Dolphin"), t("A folder only for this app, separate from your usual Dolphin", "Una cartella solo per questa app, separata dal tuo solito Dolphin"), &d.dolphin_user, true) {
                             if let Some(p) = rfd::FileDialog::new().pick_folder() {
@@ -659,9 +751,9 @@ impl App {
                         }
                         ui.checkbox(&mut d.covers, t("Download covers from GameTDB", "Scarica le copertine da GameTDB"));
                         ui.add_space(4.0);
-                        if ui.add_enabled(d.dolphin_exe().is_file(), Button::new(t("Set up the controllers in Dolphin", "Configura i controller in Dolphin"))).clicked() {
+                        if ui.add_enabled(dolphin.is_file(), Button::new(t("Set up the controllers in Dolphin", "Configura i controller in Dolphin"))).clicked() {
                             let r = std::fs::create_dir_all(&d.dolphin_user).and_then(|_| {
-                                Command::new(d.dolphin_exe()).arg("-u").arg(&d.dolphin_user).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+                                Command::new(&dolphin).arg("-u").arg(&d.dolphin_user).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
                             });
                             if let Err(e) = r {
                                 self.notice = Some((RED, format!("Dolphin: {e}")));
@@ -671,7 +763,7 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(d.ready(), primary(t("Save", "Salva"))).clicked() {
+                    if ui.add_enabled(self.enough(&d), primary(t("Save", "Salva"))).clicked() {
                         d.server = d.server.trim().trim_end_matches('/').to_string();
                         match d.save() {
                             Ok(()) => {
@@ -705,7 +797,9 @@ impl App {
         ui.add_space((ui.available_height() * 0.12).min(70.0));
         ui.vertical_centered(|ui| {
             ui.set_max_width(460.0);
-            ui.image((self.logo.id(), vec2(76.0, 76.0)));
+            if self.host.is_none() {
+                ui.image((self.logo.id(), vec2(76.0, 76.0)));
+            }
             ui.add_space(4.0);
             ui.heading(&game.title);
             ui.add_space(8.0);
