@@ -52,17 +52,27 @@ The desktop screenshots use sample folders and example addresses. Windows, Linux
 
 ### On the Wii
 
-![Wii Store in Dolphin with ten box covers](assets/screenshots/wii-games.jpg)
+![My games on the Wii: a 3D shelf with ratings and play time](assets/screenshots/wii-games.jpg)
 
-| Choose SD or USB | Open your library |
+| Home | Game page |
 | --- | --- |
-| ![SD and USB storage selection](assets/screenshots/storage.jpg) | ![Game library and installed items](assets/screenshots/home.jpg) |
-| **Open a shared folder** | **Browse GameCube covers** |
+| ![Home with Continue playing, the six sections and Friends](assets/screenshots/home.jpg) | ![Mario Kart Wii with cover, play time, rating and Play](assets/screenshots/wii-game-page.jpg) |
+| **Games Shop** | **Open Shop Channel** |
+| ![Covers of the games on the drive](assets/screenshots/wii-games-shop.jpg) | ![Homebrew apps with icons and categories](assets/screenshots/wii-open-shop.jpg) |
+| **Install homebrew** | **Choose SD or USB** |
+| ![App details with download size and free space](assets/screenshots/wii-open-shop-app.jpg) | ![SD and USB storage selection](assets/screenshots/storage.jpg) |
+| **Connect a computer** | |
+| ![Typing the computer address and code on the Wii keyboard](assets/screenshots/wii-connect.jpg) | |
+
+With a computer connected, the Wii also opens its shared folders:
+
+| Open a shared folder | Browse GameCube covers |
+| --- | --- |
 | ![GameCube and Wii folders](assets/screenshots/platforms.jpg) | ![GameCube games in the selected folder](assets/screenshots/gamecube.jpg) |
 | **Change pages** | **Check details before installing** |
 | ![Second page of the Wii library](assets/screenshots/page-two.jpg) | ![Selected game and install button](assets/screenshots/game-details.jpg) |
 
-The console screenshots were captured in Dolphin 2609b with emulated controllers. The folder browsing demo uses synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
+The console screenshots were captured in Dolphin 2609b with emulated controllers. They use sample games and play times; the shared folder demo uses synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
 
 ## Get started
 
