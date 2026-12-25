@@ -284,7 +284,7 @@ impl App {
                 });
                 ui.label(
                     egui::RichText::new(format!(
-                        "On the Wii open Games Shop and type   {}   code   {}",
+                        "On the Wii open Connect a computer and type   {}   code   {}",
                         self.ip,
                         pair::code()
                     ))

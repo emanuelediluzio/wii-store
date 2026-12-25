@@ -104,7 +104,7 @@ In every room:
 Optional. The Wii Store app for Windows, macOS or Linux shares the folders where you keep your own games and installs them on the Wii over the network.
 
 1. Open the app on the computer and start sharing.
-2. It shows a line such as `On the Wii open Games Shop and type 192.168.1.10 code 123456`.
+2. It shows a line such as `On the Wii open Connect a computer and type 192.168.1.10 code 123456`.
 3. On the Wii choose **Connect a computer**, type the address and the code.
 
 The Wii saves `apps/wii-store/config.ini` and finds the computer by itself from then on. After five wrong codes the computer picks a new code.

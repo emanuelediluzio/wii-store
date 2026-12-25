@@ -1156,8 +1156,8 @@ int ui_game_page(const ws_installed_t *item, bool disc)
         if (b == BTN_2 || (b == BTN_A && hit(300, 421, 170, 59))) return 10;
         background(disc ? "Disc in drive" : "My games", NULL);
         panel(46, 92, 548, 301, 25, false);
-        GXTexObj *tex = artwork(NULL, item->id);
-        float h = 240 + 18 * ease(ticks - start), w = h * 176 / 240;
+        GXTexObj *tex = box_cover(item->id);
+        float h = 240 + 18 * ease(ticks - start), w = h * COVER_W / COVER_H;
         if (tex)
             picture(tex, 163 - w / 2, 242 - h / 2, w, h, WHITE);
         else {

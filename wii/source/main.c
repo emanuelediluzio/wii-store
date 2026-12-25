@@ -301,7 +301,7 @@ static int fetch_homebrew(const char *server, const char *query, const char *cat
 /* Games Shop without config.ini: type the computer's address and pairing code once. */
 static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
 {
-    ui_message("Games Shop shows the games on your computer.\n\n"
+    ui_message("Play and copy the games on your computer.\n\n"
                "Open Wii Store on your Mac or PC on this network.\n"
                "It shows an address and a six-digit code: type them next.");
     if (ui_wait_button() == BTN_B) return false;
@@ -526,9 +526,15 @@ static void ensure_loader(const ws_config_t *cfg, ws_storage_t *dev, const char 
     snprintf(path, sizeof path, "sd:/apps/%s/boot.dol", dir);
     if (access(path, F_OK) == 0) return;
     snprintf(path, sizeof path, "%sapps/%s/boot.dol", dev->root, dir);
-    if (access(path, F_OK) == 0 || !cfg->server[0]) return;
+    if (access(path, F_OK) == 0) return;
     ui_message("%s is needed to play this game.\n\nA: install it now from Open Shop Channel\nB: not now", title);
     if (ui_wait_button() != BTN_A) return;
+    /* Without a computer the catalog comes straight from Open Shop Channel. */
+    if (!cfg->server[0] && !ensure_net()) {
+        ui_message("No network. Check the Wii Internet settings.");
+        ui_wait_button();
+        return;
+    }
     ws_hb_catalog_t hb = {0};
     ui_message("Looking up %s...", title);
     int found = -1;
