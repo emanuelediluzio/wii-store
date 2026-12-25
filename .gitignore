@@ -6,3 +6,7 @@ desktop-rs/target/
 *.elf
 *.dol
 wii_store_cache/
+channel/forwarder/build/
+channel/esdiag/build/
+channel/esdiag/*.dol
+channel/esdiag/*.elf

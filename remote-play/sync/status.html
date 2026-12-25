@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wii Remote Play · saves</title>
+<style>
+:root{color-scheme:light dark;--line:#8884;--warn:#d97706}
+body{font:15px/1.45 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px}
+h1{font-size:22px}h2{font-size:16px;margin-top:28px}
+.row{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+.row.conflict{border-color:var(--warn)}
+.muted{opacity:.65;font-size:13px}
+button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);cursor:pointer;margin:6px 6px 0 0}
+</style></head><body>
+<h1>Wii Remote Play · saves</h1>
+<button id="wake">Wake the Wii</button> <span id="msg" class="muted"></span>
+<h2>Devices</h2><div id="devices"></div>
+<h2>Saves</h2><div id="titles"></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json());
+const hexId = h => h.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join("");
+function name(tid, games) {
+  const [hi, lo] = tid.split("/"), id4 = hexId(lo);
+  const g = Object.values(games).flat().find(g => g.id && g.id.startsWith(id4));
+  return (g ? g.title : id4) + (hi === "gc" ? " · GameCube card" : "");
+}
+async function load() {
+  const s = await (await fetch("/api/v1/status")).json();
+  $("devices").replaceChildren(...Object.entries(s.devices).map(([d, v]) =>
+    el("div", `${d} · last seen ${when(v.last_seen)}`, "row")));
+  const rows = Object.entries(s.titles).sort((a, b) => b[1].conflicts.length - a[1].conflicts.length);
+  $("titles").replaceChildren(...rows.map(([tid, t]) => {
+    const row = el("div", "", "row" + (t.conflicts.length ? " conflict" : ""));
+    row.append(el("strong", name(tid, s.games)), el("div", `${tid} · version ${t.head}`, "muted"));
+    if (t.conflicts.length) {
+      const pick = (label, version) => { const b = el("button", label); b.onclick = async () => {
+        if (!confirm(`${label}? The other copies stay in the history.`)) return;
+        await post(`/api/v1/titles/${tid}/resolve`, {version}); load(); }; return b; };
+      row.append(el("div", "Changed in two places. Which one do you keep?"), pick(`Keep server version ${t.head}`, t.head),
+        ...t.conflicts.map(c => pick(`Keep ${c.device}'s copy (${when(c.created)})`, c.version)));
+    }
+    return row;
+  }));
+  if (!rows.length) $("titles").replaceChildren(el("div", "No saves yet.", "muted"));
+}
+$("wake").onclick = async () => { const r = await post("/api/v1/wake", {}); $("msg").textContent = r.ok ? "Wake armed." : (r.error || "failed"); };
+load(); setInterval(load, 10000);
+</script></body></html>

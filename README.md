@@ -3,12 +3,16 @@
 <h1 align="center">Wii Store</h1>
 <p align="center">Browse Wii and GameCube games from your Wii, or bring your own collection.</p>
 
-Wii Store runs on the Wii by itself, straight from the Homebrew Channel:
+Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel on the Wii Menu:
 
+- **Home**: *Continue playing* starts your last game in one click; a Friends bar shows who is online, what they play and new messages; **Update available** updates Wii Store from the Wii itself.
 - **Games Shop**: your disc and the games on your drive, plus free homebrew games from Open Shop Channel, installed and started in one place.
 - **My games**: a 3D shelf of box covers, with the disc in the drive first. Rate each game and see how often and how long you played it.
 - **Open Shop Channel**: every homebrew app, with icons, installed straight to SD or USB.
-- **Friends**: friend codes that work anywhere, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
+- **Friends**: friend codes that work anywhere, a profile page, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
+- **Channel**: an optional Wii Menu channel with its own banner and animation. With it, leaving a Wii game brings you back to Wii Store.
+
+**Remote Play** (desktop app, *Remote Play* tab): wake your Wii from standby, play its games in Dolphin with the Wii's own saves, and send your progress back to the console when you close Dolphin. It uses the same games folders and Dolphin as *My games*. It needs a home server and a prepared Wii; see [remote-play/](remote-play/README.md), merged from [wii-remote-play](https://github.com/emanuelediluzio/wii-remote-play).
 
 A computer is optional. The desktop app for Windows, macOS and Linux shares the folders where you keep your own games, pairs with the Wii by address and a six-digit code, and plays games in Dolphin.
 
@@ -18,16 +22,17 @@ New to Wii Store? Read the **[Wii guide](docs/wii-guide.md)**.
 
 ## Downloads
 
-Install [Wii Store v0.6.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.6.0) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
+Install [Wii Store v0.7.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.0) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| Wii Menu channel | [WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Channel.wad) | Optional, after the Homebrew ZIP. Back up your NAND first, then follow the [channel steps](docs/wii-guide.md#wii-store-as-a-channel). |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.6.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.6.0) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
@@ -43,21 +48,31 @@ These builds lack a publisher certificate. The Mac app is ad hoc signed and has 
 | **macOS · Browse the catalog** | **macOS · Explore homebrew** |
 | ![Wii covers and search filters on Mac](assets/screenshots/mac-shop.jpg) | ![Open Shop Channel apps on Mac](assets/screenshots/mac-homebrew.jpg) |
 
-The desktop screenshots use sample folders and a loopback address. Windows and Linux captures show the application content without window borders. On Linux, an X11 session needs the XKB Common X11 runtime (on Ubuntu, `libxkbcommon-x11-0`).
+The desktop screenshots use sample folders and example addresses. Windows, Linux and the newer macOS captures show the application content without window borders. On Linux, an X11 session needs the XKB Common X11 runtime (on Ubuntu, `libxkbcommon-x11-0`).
 
 ### On the Wii
 
-![Wii Store in Dolphin with ten box covers](assets/screenshots/wii-games.jpg)
+![My games on the Wii: a 3D shelf with ratings and play time](assets/screenshots/wii-games.jpg)
 
-| Choose SD or USB | Open your library |
+| Home | Game page |
 | --- | --- |
-| ![SD and USB storage selection](assets/screenshots/storage.jpg) | ![Game library and installed items](assets/screenshots/home.jpg) |
-| **Open a shared folder** | **Browse GameCube covers** |
+| ![Home with Continue playing, the six sections and Friends](assets/screenshots/home.jpg) | ![Mario Kart Wii with cover, play time, rating and Play](assets/screenshots/wii-game-page.jpg) |
+| **Games Shop** | **Open Shop Channel** |
+| ![Covers of the games on the drive](assets/screenshots/wii-games-shop.jpg) | ![Homebrew apps with icons and categories](assets/screenshots/wii-open-shop.jpg) |
+| **Install homebrew** | **Choose SD or USB** |
+| ![App details with download size and free space](assets/screenshots/wii-open-shop-app.jpg) | ![SD and USB storage selection](assets/screenshots/storage.jpg) |
+| **Connect a computer** | |
+| ![Typing the computer address and code on the Wii keyboard](assets/screenshots/wii-connect.jpg) | |
+
+With a computer connected, the Wii also opens its shared folders:
+
+| Open a shared folder | Browse GameCube covers |
+| --- | --- |
 | ![GameCube and Wii folders](assets/screenshots/platforms.jpg) | ![GameCube games in the selected folder](assets/screenshots/gamecube.jpg) |
 | **Change pages** | **Check details before installing** |
 | ![Second page of the Wii library](assets/screenshots/page-two.jpg) | ![Selected game and install button](assets/screenshots/game-details.jpg) |
 
-The console screenshots were captured in Dolphin 2609b with emulated controllers. The folder browsing demo uses synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
+The console screenshots were captured in Dolphin 2609b with emulated controllers. They use sample games and play times; the shared folder demo uses synthetic 128-byte disc headers, so the file sizes reflect test data. **On a physical Wii, use the computer’s LAN address instead of 127.0.0.1.**
 
 ## Get started
 
@@ -144,6 +159,18 @@ Tested in Dolphin 2609b with a synthetic GameCube image and a Wii image set as t
 
 ![Desktop library with Play in Dolphin buttons](assets/screenshots/desktop-my-games.jpg)
 
+### With your Wii's saves (Remote Play)
+
+Open a game in **My games** and choose **Play with Wii saves**, or pick it in the **Remote Play** tab. Wii Store wakes the Wii from standby, gets its latest saves, starts Dolphin, and sends your progress back when you close it. The first time, Remote Play only asks for the address of your home server: games folders and Dolphin are the ones you already chose. Play time, ratings and "now playing" count as usual.
+
+| Choose how to play | Remote Play library |
+| --- | --- |
+| ![Game page with Play in Dolphin and Play with Wii saves](assets/screenshots/desktop-game.jpg) | ![Remote Play tab connected to the home server](assets/screenshots/desktop-remote-play.jpg) |
+| **Waking the Wii and getting the saves** | |
+| ![Remote Play steps, from waking the Wii to sending the saves home](assets/screenshots/desktop-remote-session.jpg) | |
+
+**Play in Dolphin** keeps using your usual Dolphin saves. Remote Play has its own Dolphin data folder, so the two never mix. The [Remote Play guide](remote-play/README.md) explains how to prepare the home server and the Wii.
+
 ## Friends and chat
 
 The computer that shares the library also hosts a small Friends room. Everyone talks to that computer directly over your network or Tailscale; no outside chat server is involved. There is a shared **Room** and a **private chat** with each friend, visible only to the two of you. On the desktop open **Friends**, choose a nickname (unique in the room), a short bio and one of six pixel avatars or a photo, then **Copy room invitation** and send it to friends; the invitation only opens the room and never grants access to the library. On the Wii press **1** on the home screen to open Friends: **1** switches between the Room and the friends list, **A** on a friend opens your private chat, **A** in a chat writes with the Wii keyboard, **+** sends a game invitation such as `MARIO KART 1234-5678-9000` (or toggles a favorite in the list), **2** edits your nickname, bio and picture. Members, online state, favorites and the last 40 messages are shared between Wii and desktop. Voice messages are not supported. To share a friend code during a game, press HOME, return to Wii Store, post the code and go back to the game.
@@ -223,7 +250,7 @@ cd ../wii
 make
 ```
 
-The desktop binary is in `desktop-rs/target/release/`. Pair `wii/boot.dol` with `wii/meta.xml` and the generated configuration. See the [desktop workflow](.github/workflows/desktop.yml) for packaging and the [Dolphin channel guide](channel/README.md) for the standalone Wii Menu build.
+The desktop binary is in `desktop-rs/target/release/`. Pair `wii/boot.dol` with `wii/meta.xml` and the generated configuration. See the [desktop workflow](.github/workflows/desktop.yml) for packaging and the [channel guide](channel/README.md) for the Wii Menu channel.
 
 ## Legacy server
 

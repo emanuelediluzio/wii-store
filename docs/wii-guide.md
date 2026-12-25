@@ -15,7 +15,9 @@ This guide is for people who run Wii Store from the Homebrew Channel. You do not
 2. Extract it to the root of the SD card or USB drive. You should end up with `apps/wii-store/boot.dol`.
 3. Put the card or drive in the Wii, open the Homebrew Channel and start **Wii Store**.
 
-To update, replace `apps/wii-store/boot.dol` and `meta.xml`. Keep the other files in that folder: they hold your profile, ratings, play history and cached covers.
+From 0.7.0 Wii Store updates itself: when a new release is out, the home screen shows **Update available**. Select it, press **A**, and Wii Store downloads the release, checks every file, replaces itself and restarts. If anything goes wrong on the way, the version you have stays untouched. Your profile, ratings, play history and covers are kept.
+
+To update by hand instead, replace `apps/wii-store/boot.dol` and `meta.xml` and keep the other files in that folder.
 
 Developers can also send a build over the network: in the Homebrew Channel wait until the network icon stops blinking, then run `wiiload boot.dol` from a computer on the same network.
 
@@ -29,13 +31,29 @@ Developers can also send a build over the network: in the Homebrew Channel wait 
 | **HOME** (house icon on screen) | Leave the current section |
 | **+** / **−** | Next page, or the action shown at the bottom of the screen |
 | **1** | Search |
-| **2** | Your profile (in Friends) |
+| **2** | Your profile |
 
 Every screen lists its buttons at the bottom.
 
-## The main menu
+## The home screen
 
-After you choose the SD card or the USB drive, Wii Store shows these sections.
+After you choose the SD card or the USB drive you get the home screen:
+
+- **Continue playing**: the game you played last, with its cover, play count and time. Select it and press **A** to start it straight away.
+- Six tiles: **Games Shop**, **My games**, **Open Shop Channel**, **Friends**, **Connect a computer** and **Storage**.
+- The **Friends** bar: how many friends are online and what they are playing (*Luigi is playing Mario Kart Wii*). When a message or a game invitation arrives it shows **New message** with the number of unread messages. Select the bar to open Friends.
+- **Update available**, when there is a new Wii Store.
+- **2** opens your profile.
+
+Wii Store checks the Internet in the background, so the pointer keeps moving while it looks for friends and updates.
+
+### Your profile
+
+Your picture, nickname, a line about you and your friend code, on one page. Select a row and press **A** to change it. Nicknames are 2-16 letters or digits and unique: Friends tells you if yours is taken.
+
+### The keyboard
+
+Big keys in the QWERTY layout, digits on top, a wide space bar. **Shift** gives capitals (the first letter starts as a capital), **#+=** or **1** switches to symbols such as `@`, **B** deletes, **+** confirms, the house icon cancels.
 
 ### Games Shop
 
@@ -78,15 +96,15 @@ In every room:
 - **1** switches between the group chat and the friends list.
 - **A** on a friend opens a private chat.
 - **+** sends a game invitation.
-- **2** changes your nickname, your bio and your picture.
-- When you start a game, your friends see a line such as *Ema started Mario Kart Wii*.
+- **2** opens your profile.
+- When you start a game, your friends see a line such as *Ema started Mario Kart Wii*, and the friends list shows *Playing Mario Kart Wii* next to your name.
 
 ### Connect a computer
 
 Optional. The Wii Store app for Windows, macOS or Linux shares the folders where you keep your own games and installs them on the Wii over the network.
 
 1. Open the app on the computer and start sharing.
-2. It shows a line such as `On the Wii open Games Shop and type 192.168.1.10 code 123456`.
+2. It shows a line such as `On the Wii open Connect a computer and type 192.168.1.10 code 123456`.
 3. On the Wii choose **Connect a computer**, type the address and the code.
 
 The Wii saves `apps/wii-store/config.ini` and finds the computer by itself from then on. After five wrong codes the computer picks a new code.
@@ -97,7 +115,24 @@ Switch between the SD card and the USB drive, and see the free space.
 
 ## Wii Store as a channel
 
-A Wii Menu channel with the Wii Store banner, animation and sound is in testing on real consoles. Until it is released, start Wii Store from the Homebrew Channel. Do not install the Dolphin test WAD from older releases on a console.
+`Wii-Store-Channel.wad` puts Wii Store on the Wii Menu like any other channel, with its own banner, animation and sound. The channel is small: it starts `apps/wii-store/boot.dol` from the SD card or the USB drive, so Wii Store still updates itself and the channel never needs reinstalling. Keep the Homebrew Channel version installed: the channel needs it.
+
+Installing a WAD writes to the Wii's internal memory. Do these steps in order and do not skip the backup.
+
+1. **Back up the NAND with BootMii** and copy `nand.bin` and `keys.bin` from the SD card to a computer. That copy is what lets you undo anything.
+2. Make sure **Priiloader** is installed. It lets you reach the Homebrew Channel even if the Wii Menu stops starting.
+3. Get a WAD manager from Open Shop Channel. These steps use **YAWM ModMii Edition** (YAWMME).
+4. Copy `Wii-Store-Channel.wad` to the `wad` folder at the root of the SD card.
+5. Start YAWMME from the Homebrew Channel and choose the SD card. The `wad` folder opens by itself. Highlight `Wii-Store-Channel.wad`, press **A**, then **A** again to install. (Do not press **+**: that marks files for installing several at once.)
+6. Go back to the Wii Menu: the Wii Store channel is on the first free spot.
+
+The channel is title `00010001-WSTQ` ("WSTQ"), region free, and runs on IOS58 like the Homebrew Channel. To remove it, delete it in **Wii Settings → Data Management → Channels → Wii**, like any channel.
+
+If the channel shows *Wii Store is not on the SD card or USB drive*, copy the `apps/wii-store` folder from the Homebrew ZIP back to the card.
+
+### Back to Wii Store after a game
+
+With the channel installed, the first time you start a Wii game Wii Store asks *Come back to Wii Store after the game?* If you answer yes, it sets USB Loader GX's **Return to** option to the Wii Store channel. When you leave a game, the Wii starts Wii Store again instead of the Wii Menu. Change it later in USB Loader GX under **Settings → Loader Settings → Return To**, or delete `apps/wii-store/return.txt` to be asked again.
 
 ## Troubleshooting
 
@@ -107,6 +142,8 @@ A Wii Menu channel with the Wii Store banner, animation and sound is in testing 
 | "The Wii cannot look up …" | Wii Store already falls back to public DNS servers (1.1.1.1, 8.8.8.8). Check that the Wii's Internet connection test passes. |
 | A room or computer does not answer | After 6 seconds Wii Store shows *Room unavailable* and goes back. Check the address and that the other side is open. |
 | USB Loader GX shows "Waiting for USB devices" | Update to 0.6.0, which frees the USB port before starting the loader. |
+| *Update available* never goes away, or an update failed | Nothing changed; try again later. To reinstall the latest release over a damaged copy, create an empty file `apps/wii-store/update.always` and select **Update available**. |
+| The Friends bar says *Friends are unavailable right now* | Wii Store tries again every few seconds. Check the Wii's Internet connection test. |
 | No covers | The first visit downloads them one by one; they appear instantly afterwards. |
 
 ## Your data
@@ -119,5 +156,6 @@ These files live in `apps/wii-store/` on the SD card or USB drive:
 | `played.txt` | Your ratings and play history |
 | `covers/` | Cached covers and icons |
 | `config.ini` | Only if you connected a computer |
+| `return.txt` | Your answer to *Come back to Wii Store after the game?* |
 
-The Friends everywhere service keeps your nickname, picture, bio, friend list and the last few hundred messages. Its code is in [`friends-worker/`](../friends-worker).
+The Friends everywhere service keeps your nickname, picture, bio, friend list, the game you started last (for three hours) and the last few hundred messages. It also hands the Wii the latest Wii Store release over plain HTTP, because the Wii cannot open the HTTPS links of GitHub. Its code is in [`friends-worker/`](../friends-worker).

@@ -625,72 +625,95 @@ bool ui_game_detail(const ws_game_t *g, const ws_storage_t *dev, bool installed,
     }
 }
 
+/* On-screen keyboard: four rows of ten big keys, then Shift, symbols, a wide space bar and OK. */
+#define KEY_W 54
+#define KEY_H 50
+#define KEY_X(i) (24 + (i) * 59)
+#define KEY_Y(r) (140 + (r) * 56)
+static const char *const key_pages[3] = {
+    "1234567890qwertyuiopasdfghjkl'zxcvbnm-._",
+    "1234567890QWERTYUIOPASDFGHJKL'ZXCVBNM-._",
+    "1234567890@#&?!:;/+=()\"*,%<>~$[]{}^|\\` ",
+};
+/* Bottom row: 40 shift, 41 symbols, 42 space, 43 delete, 44 OK. */
+static void key_rect(int i, float *x, float *y, float *w)
+{
+    static const float bx[5] = {24, 113, 202, 438, 527}, bw[5] = {84, 84, 231, 84, 89};
+    if (i < 40) { *x = KEY_X(i % 10); *y = KEY_Y(i / 10); *w = KEY_W; return; }
+    *x = bx[i - 40]; *y = KEY_Y(4); *w = bw[i - 40];
+}
+
 bool ui_input_text(const char *prompt, char *buf, int max_len)
 {
-    const char *keys = "QWERTYUIOPASDFGHJKL'ZXCVBNM-.:1234567890&!,()/ ";
     char edit[128];
     snprintf(edit, sizeof edit, "%s", buf);
-    int sel = 0;
+    int sel = 10, page = edit[0] ? 0 : 1; /* a capital first letter, then small ones */
+    bool search = strstr(prompt, "earch") || strstr(prompt, "itle") || strstr(prompt, "ilter");
     for (;;) {
         ws_button_t b = ui_poll_button();
         int hover = -1;
-        for (int i = 0; i < 50; i++)
-            if (hit(43 + i % 10 * 56, 136 + i / 10 * 54, 49, 46))
-                hover = i;
-        if (hover >= 0 && hover != sel)
-            ui_sound(SOUND_FOCUS);
-        if (hover >= 0)
-            sel = hover;
-        if (b == BTN_HOME)
-            return false;
+        for (int i = 0; i < 45; i++) {
+            float x, y, w;
+            key_rect(i, &x, &y, &w);
+            if (hit(x, y, w, KEY_H)) hover = i;
+        }
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
         if (b == BTN_A && pointing() && hover < 0) {
             b = BTN_NONE;
-            if (hit(18, 423, 110, 56))
-                b = BTN_HOME;
-            if (hit(156, 423, 120, 56))
-                b = BTN_B;
-            if (hit(310, 423, 120, 56))
-                b = BTN_MINUS;
-            if (hit(456, 423, 120, 56))
-                b = BTN_PLUS;
+            if (hit(18, 423, 120, 56)) b = BTN_HOME;
+            if (hit(156, 423, 120, 56)) b = BTN_B;
+            if (hit(310, 423, 120, 56)) b = BTN_1;
+            if (hit(456, 423, 160, 56)) b = BTN_PLUS;
         }
-        if (b == BTN_HOME)
-            return false;
-        sel = move_grid(sel, 50, b, 10, 50);
+        if (b == BTN_HOME) return false;
+        if (b == BTN_RIGHT && sel < 44) sel++;
+        if (b == BTN_LEFT && sel > 0) sel--;
+        if (b == BTN_UP) sel = sel >= 40 ? (int[]){30, 31, 34, 38, 39}[sel - 40] : sel >= 10 ? sel - 10 : sel;
+        if (b == BTN_DOWN) sel = sel >= 40 ? sel : sel < 30 ? sel + 10 : (int[]){40, 40, 41, 42, 42, 42, 42, 42, 43, 44}[sel - 30];
         int n = strlen(edit);
-        if (b == BTN_PLUS || (b == BTN_A && sel == 49)) {
+        bool del = b == BTN_B || (b == BTN_A && sel == 43), ok = b == BTN_PLUS || (b == BTN_A && sel == 44);
+        if (ok) {
+            /* Drop trailing spaces before handing the text back. */
+            while (n && edit[n - 1] == ' ') edit[--n] = 0;
             snprintf(buf, max_len, "%s", edit);
             return true;
         }
-        if (b == BTN_MINUS || (b == BTN_A && sel == 48))
-            edit[0] = 0;
-        if ((b == BTN_B || (b == BTN_A && sel == 47)) && n)
-            edit[n - 1] = 0;
-        if (b == BTN_A && sel <= 46 && n < max_len - 1 && n < 127) {
-            edit[n] = keys[sel];
-            edit[n + 1] = 0;
+        if (del && n) edit[--n] = 0;
+        if (b == BTN_MINUS) edit[n = 0] = 0;
+        if (b == BTN_1 || b == BTN_2) page = page == 2 ? 0 : 2;
+        if (b == BTN_A && sel == 40) page = page == 1 ? 0 : 1;
+        if (b == BTN_A && sel == 41) page = page == 2 ? 0 : 2;
+        char typed = b == BTN_A && sel < 40 ? key_pages[page][sel] : b == BTN_A && sel == 42 ? ' ' : 0;
+        if (typed && n < max_len - 1 && n < 127) {
+            edit[n++] = typed;
+            edit[n] = 0;
+            /* After a capital letter go back to small ones, like a phone keyboard. */
+            if (page == 1 && sel >= 10) page = 0;
         }
-        bool search = strstr(prompt, "earch") || strstr(prompt, "itle") || strstr(prompt, "ilter");
+        if (n == 0 && page == 0 && typed == 0 && del) page = 1;
         background(search ? "Search" : "Keyboard", NULL);
-        box(43, 83, 554, 47, 19, WHITE);
+        center(320, 70, 16, MUTED, *edit ? prompt : "", 560);
+        box(24, 88, 592, 44, 18, WHITE);
         const char *tail = edit;
-        while (text_width(tail, 20) > 493)
-            tail++;
-        label(58, 94, 20, *edit ? INK : MUTED, *edit ? tail : prompt, 510);
-        if (*edit && ticks % 60 < 38)
-            box(60 + text_width(tail, 20), 94, 2, 23, 1, BLUE);
-        for (int i = 0; i < 50; i++) {
-            int x = 43 + i % 10 * 56, y = 136 + i / 10 * 54;
-            char ch[2] = {i < 46 ? keys[i] : 0, 0};
-            const char *cmd[] = {"Space", "Del", "Clear", search ? "Find" : "OK"};
-            panel(x, y, 49, 46, 10, i == sel);
-            center(x + 24, y + 12, i < 46 ? 20 : 14, i == 49 ? BLUE : INK,
-                   i < 46 ? ch : cmd[i - 46], 47);
+        while (text_width(tail, 22) > 540) tail++;
+        label(42, 97, 22, *edit ? INK : MUTED, *edit ? tail : prompt, 560);
+        if (ticks % 60 < 38) box(44 + (*edit ? text_width(tail, 22) : 0), 97, 2, 25, 1, BLUE);
+        for (int i = 0; i < 45; i++) {
+            float x, y, w;
+            key_rect(i, &x, &y, &w);
+            bool cmd = i >= 40, lit = (i == 40 && page == 1) || (i == 41 && page == 2);
+            panel(x, y, w, KEY_H, 12, i == sel);
+            if (lit) box(x + 4, y + 4, w - 8, KEY_H - 8, 9, 0xd7f3ffff);
+            if (i == 44) box(x + 4, y + 4, w - 8, KEY_H - 8, 9, i == sel ? AQUA : BLUE);
+            char ch[2] = {i < 40 ? key_pages[page][i] : 0, 0};
+            const char *names[] = {"Shift", page == 2 ? "abc" : "#+=", "Space", "Del", search ? "Find" : "OK"};
+            center(x + w / 2, y + (cmd ? 14 : 10), cmd ? 17 : 24, i == 44 ? WHITE : INK, cmd ? names[i - 40] : ch, w - 4);
         }
         foot();
         badge(26, 439, "H", "Cancel");
         badge(176, 439, "B", "Delete");
-        badge(329, 439, "-", "Clear");
+        badge(329, 439, "1", page == 2 ? "Letters" : "Symbols");
         badge(475, 439, "+", search ? "Search" : "Done");
         present();
     }
@@ -1133,8 +1156,8 @@ int ui_game_page(const ws_installed_t *item, bool disc)
         if (b == BTN_2 || (b == BTN_A && hit(300, 421, 170, 59))) return 10;
         background(disc ? "Disc in drive" : "My games", NULL);
         panel(46, 92, 548, 301, 25, false);
-        GXTexObj *tex = artwork(NULL, item->id);
-        float h = 240 + 18 * ease(ticks - start), w = h * 176 / 240;
+        GXTexObj *tex = box_cover(item->id);
+        float h = 240 + 18 * ease(ticks - start), w = h * COVER_W / COVER_H;
         if (tex)
             picture(tex, 163 - w / 2, 242 - h / 2, w, h, WHITE);
         else {
@@ -1684,7 +1707,7 @@ static int pick_avatar(const ws_storage_t *dev, int current)
 
 #define MAX_PEOPLE 24
 #define MAX_LINES 150
-typedef struct { char *nick, *icon, *bio; bool online, favorite; } person_t;
+typedef struct { char *nick, *icon, *bio; bool online, favorite; char *game; } person_t;
 typedef struct { char *from, *to, *text; bool invite, play; } line_t;
 static char seen_peer[MAX_PEOPLE + 1][17];
 static int seen_count[MAX_PEOPLE + 1], seen_used;
@@ -1713,6 +1736,8 @@ static char my_nick[17], my_bio[41], my_id[33], my_join[40], room_url[200], my_c
 static bool room_global;
 static int my_avatar;
 static bool profile_loaded, room_local_host;
+static bool valid_nick(const char *n);
+bool ui_profile(const ws_storage_t *dev, bool setup);
 static const char *profile_path(void)
 {
     return access("sd:/apps/wii-store", F_OK) == 0 ? "sd:/apps/wii-store/profile.txt"
@@ -1863,10 +1888,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
     profile_load(cfg);
     if (!choose_room(cfg, dev)) return;
     char *nick = my_nick, *bio = my_bio;
-    if (!nick[0]) {
-        if (!ui_input_text("Nickname (2-16 letters or digits)", nick, 17)) return;
-        profile_save();
-    }
+    if (!valid_nick(nick) && !ui_profile(dev, true)) return;
     char value[97] = "", body[640];
     const char *op = "poll";
     enum { ROOM, PEOPLE, PRIVATE } view = ROOM;
@@ -1888,9 +1910,9 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             }
             if (st == 409 || (st == 400 && !strcmp(op, "poll"))) {
                 /* Nicknames are unique: ask for another one and try again. */
-                if (!ui_input_text(st == 409 ? "Nickname taken: choose another" : "Nickname: 2-16 letters or digits", nick, 17))
-                    return;
-                profile_save();
+                ui_message(st == 409 ? "Someone already has the nickname %s.\nChoose another one." : "Choose a nickname of 2-16 letters or digits.", nick);
+                ui_wait_button();
+                if (!ui_profile(dev, true)) return;
                 op = "poll"; value[0] = 0;
                 continue;
             }
@@ -1928,7 +1950,9 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
             if (n == 2 && *f[0] == 'C')
                 snprintf(my_code, sizeof my_code, "%s", f[1]);
             else if (n == 6 && *f[0] == 'P' && np < MAX_PEOPLE)
-                people[np++] = (person_t){f[1], f[4], f[5], *f[2] == '1', *f[3] == '1'};
+                people[np++] = (person_t){f[1], f[4], f[5], *f[2] == '1', *f[3] == '1', NULL};
+            else if (n == 3 && *f[0] == 'G')
+                for (int k = 0; k < np; k++) { if (!strcasecmp(people[k].nick, f[1])) people[k].game = f[2]; }
             else if (n == 5 && *f[0] == 'M' && nl < MAX_LINES)
                 lines[nl++] = (line_t){f[1], f[2], f[4], !strcmp(f[3], "invite"), !strcmp(f[3], "play")};
         }
@@ -1991,12 +2015,7 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                 if (b == BTN_DOWN && scroll > 0) scroll--;
             }
             if (b == BTN_2 || (b == BTN_A && hit(206, 420, 98, 60))) {
-                const char *opts[] = {"Nickname", "About me", "Picture", "Back"};
-                int a = menu("My profile", dev, opts, 4, 0, false);
-                if (a == 0) ui_input_text("Nickname", nick, 17);
-                if (a == 1) ui_input_text("About me", bio, 41);
-                if (a == 2) my_avatar = pick_avatar(dev, my_avatar);
-                if (a >= 0 && a <= 2) profile_save();
+                ui_profile(dev, false);
                 refresh = true;
                 break;
             }
@@ -2065,7 +2084,9 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                     panel(42, y, 556, 58, 14, i == psel);
                     portrait(54, y + 7, 44, p->icon);
                     label(110, y + 6, 18, INK, p->nick, 200);
-                    label(110, y + 31, 15, MUTED, p->bio, 330);
+                    char playing[100];
+                    if (p->game) snprintf(playing, sizeof playing, "Playing %s", p->game);
+                    label(110, y + 31, 15, p->game ? BLUE : MUTED, p->game ? playing : p->bio, 210);
                     int unread = 0;
                     for (int k = 0; k < nl; k++)
                         if (!strcasecmp(peer_of(&lines[k], nick), p->nick)) unread++;
@@ -2145,4 +2166,344 @@ int ui_disc_detail(const ws_installed_t *item)
     if (k == 0)
         return 1;
     return wii && k == 1 ? 2 : 0;
+}
+
+static bool valid_nick(const char *n)
+{
+    int len = strlen(n);
+    if (len < 2 || len > 16) return false;
+    for (int i = 0; i < len; i++)
+        if (!((n[i] >= '0' && n[i] <= '9') || (n[i] >= 'a' && n[i] <= 'z') || (n[i] >= 'A' && n[i] <= 'Z')))
+            return false;
+    return true;
+}
+
+bool ui_profile_ready(const ws_config_t *cfg)
+{
+    profile_load(cfg);
+    return valid_nick(my_nick);
+}
+
+/* Profile page: a big picture on the left, what friends see on the right. */
+bool ui_profile(const ws_storage_t *dev, bool setup)
+{
+    int sel = setup && !my_nick[0] ? 0 : 3;
+    bool changed = false;
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int hover = -1;
+        for (int i = 0; i < 4; i++)
+            if (hit(262, 84 + i * 80, 336, 68)) hover = i;
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        if (b == BTN_UP && sel > 0) sel--;
+        if (b == BTN_DOWN && sel < 3) sel++;
+        bool back = b == BTN_B || b == BTN_HOME || (b == BTN_A && pointing() && hover < 0 && hit(470, 420, 170, 60));
+        if (b == BTN_A && !back && (!pointing() || hover >= 0)) {
+            if (sel == 0) {
+                char nick[17];
+                snprintf(nick, sizeof nick, "%s", my_nick);
+                while (ui_input_text("Nickname: 2-16 letters or digits", nick, sizeof nick)) {
+                    if (valid_nick(nick)) {
+                        changed |= strcmp(nick, my_nick) != 0;
+                        snprintf(my_nick, sizeof my_nick, "%s", nick);
+                        sel = 1;
+                        break;
+                    }
+                    ui_message("Use 2 to 16 letters or digits,\nwithout spaces or symbols.");
+                    ui_wait_button();
+                }
+            } else if (sel == 1) {
+                char bio[41];
+                snprintf(bio, sizeof bio, "%s", my_bio);
+                if (ui_input_text("About me: your favourite games, where you play", bio, sizeof bio)) {
+                    for (char *p = bio; *p; p++) if (*p == '|') *p = ' ';
+                    changed |= strcmp(bio, my_bio) != 0;
+                    snprintf(my_bio, sizeof my_bio, "%s", bio);
+                }
+            } else if (sel == 2) {
+                int a = pick_avatar(dev, my_avatar);
+                changed |= a != my_avatar;
+                my_avatar = a;
+            } else
+                back = true;
+            if (changed) profile_save();
+        }
+        if (back) {
+            if (setup && !valid_nick(my_nick)) {
+                if (b == BTN_A) {
+                    ui_message("Choose a nickname first.\nFriends find you by it.");
+                    ui_wait_button();
+                    sel = 0;
+                    continue;
+                }
+                return false;
+            }
+            return changed;
+        }
+
+        background(setup ? "Create your profile" : "Profile", dev);
+        panel(42, 84, 200, 316, 22, false);
+        box(62, 100, 160, 160, 20, 0xe7f6ffff);
+        portrait(78, 116, 128, avatar_names[my_avatar]);
+        center(142, 270, 22, INK, my_nick[0] ? my_nick : "No nickname", 190);
+        center(142, 310, 14, MUTED, "Friend code", 190);
+        center(142, 330, 19, BLUE, my_code[0] ? my_code : "after you go online", 190);
+        center(142, 362, 13, MUTED, my_code[0] ? "Friends add you with it" : "Open Friends once", 190);
+        const char *names[] = {"Nickname", "About me", "Picture", setup ? "Start" : "Done"};
+        for (int i = 0; i < 4; i++) {
+            int y = 84 + i * 80;
+            if (i == 3) {
+                box(262, y + 6, 336, 56, 26, i == sel ? AQUA : BLUE);
+                center(430, y + 21, 20, WHITE, names[i], 300);
+                continue;
+            }
+            panel(262, y, 336, 68, 18, i == sel);
+            label(284, y + 8, 14, MUTED, names[i], 290);
+            const char *v = i == 0 ? (my_nick[0] ? my_nick : "Choose one") : i == 1 ? (my_bio[0] ? my_bio : "Say something about you")
+                                   : "Change how friends see you";
+            label(284, y + 30, 19, (i == 0 && !my_nick[0]) || (i == 1 && !my_bio[0]) ? MUTED : INK, v, 290);
+            if (i == 2) portrait(546, y + 14, 40, avatar_names[my_avatar]);
+            else center(573, y + 21, 20, BLUE, ">", 30);
+        }
+        foot();
+        badge(43, 439, "A", "Change");
+        badge(490, 439, "B", "Back");
+        present();
+    }
+}
+
+int ui_friends_status(ws_friends_status_t *st)
+{
+    memset(st, 0, sizeof *st);
+    if (!valid_nick(my_nick)) return -1;
+    char body[200];
+    snprintf(body, sizeof body, "%s|%s|%s|%s|status|", my_id, my_nick, avatar_names[my_avatar], my_bio);
+    http_response_t res = {0};
+    int rc = http_post(FRIENDS_URL, body, &res);
+    if (rc || res.status != 200 || !res.body) {
+        st->taken = res.status == 409;
+        snprintf(st->line, sizeof st->line, "Friends are unavailable right now");
+        http_response_free(&res);
+        return -1;
+    }
+    st->ok = true;
+    char who[17] = "", game[64] = "";
+    char *save = NULL;
+    for (char *line = strtok_r(res.body, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        char *f[5];
+        int n = 0;
+        while (n < 5) {
+            f[n++] = line;
+            char *sep = strchr(line, '|');
+            if (!sep) break;
+            *sep = 0;
+            line = sep + 1;
+        }
+        if (n == 2 && *f[0] == 'C') snprintf(st->code, sizeof st->code, "%s", f[1]);
+        else if (n == 4 && *f[0] == 'S') {
+            st->online = atoi(f[1]);
+            st->unread = atoi(f[2]);
+            st->invites = atoi(f[3]);
+        } else if (n == 5 && *f[0] == 'F') {
+            st->nfriends++;
+            if (!who[0] && *f[4]) {
+                snprintf(who, sizeof who, "%s", f[1]);
+                snprintf(game, sizeof game, "%s", f[4]);
+            }
+        } else if (n == 4 && *f[0] == 'L')
+            snprintf(st->last, sizeof st->last, !strcmp(f[2], "invite") ? "%s invites you: %s" : "%s: %s", f[1], f[3]);
+    }
+    http_response_free(&res);
+    if (st->code[0]) snprintf(my_code, sizeof my_code, "%s", st->code);
+    if (who[0]) snprintf(st->line, sizeof st->line, "%s is playing %s", who, game);
+    else if (st->online) snprintf(st->line, sizeof st->line, st->online == 1 ? "1 friend online" : "%d friends online", st->online);
+    else if (st->nfriends) snprintf(st->line, sizeof st->line, "No friends online right now");
+    else snprintf(st->line, sizeof st->line, "Add friends with their friend code");
+    return 0;
+}
+
+/* Small section pictures for the home tiles. */
+static void tile_icon(int i, float x, float y)
+{
+    u32 c = i % 2 ? AQUA : BLUE;
+    box(x, y, 40, 40, 12, c);
+    if (i == 0) { box(x + 15, y + 8, 10, 10, 4, WHITE); box(x + 17, y + 10, 6, 8, 3, c); box(x + 9, y + 15, 22, 17, 4, WHITE); }
+    else if (i == 1) { for (int k = 0; k < 3; k++) box(x + 8 + k * 9, y + 9 + (k == 1 ? -2 : 2), 7, 22, 2, WHITE); }
+    else if (i == 2) { box(x + 8, y + 12, 24, 18, 4, WHITE); box(x + 13, y + 17, 14, 3, 1, c); box(x + 13, y + 23, 9, 3, 1, c); }
+    else if (i == 3) { box(x + 7, y + 9, 12, 12, 6, WHITE); box(x + 21, y + 9, 12, 12, 6, WHITE); box(x + 5, y + 23, 16, 10, 5, WHITE); box(x + 19, y + 23, 16, 10, 5, WHITE); }
+    else if (i == 4) { box(x + 7, y + 9, 26, 17, 3, WHITE); box(x + 10, y + 12, 20, 11, 2, c); box(x + 14, y + 28, 12, 4, 2, WHITE); }
+    else { box(x + 8, y + 9, 24, 24, 5, WHITE); for (int k = 0; k < 3; k++) box(x + 12, y + 14 + k * 6, 16, 3, 1, c); }
+}
+
+int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_home_t *home, int *sel_io)
+{
+    int sel = *sel_io;
+    unsigned start = ticks;
+    for (;;) {
+        bool upd = home->update[0] != 0;
+        const ws_friends_status_t *fs = home->friends;
+        static const ws_friends_status_t none;
+        bool known = fs != NULL;
+        if (!fs) fs = &none;
+        if (sel == 8 && !upd) sel = 7;
+        ws_button_t b = ui_poll_button();
+        int hover = -1;
+        if (hit(42, 70, 556, 104)) hover = 0;
+        for (int i = 0; i < count && i < 6; i++)
+            if (hit(42 + i % 3 * 190, 186 + i / 3 * 76, 176, 66)) hover = 1 + i;
+        if (hit(42, 344, upd ? 366 : 556, 62)) hover = 7;
+        if (upd && hit(420, 344, 178, 62)) hover = 8;
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        int t = sel - 1;
+        if (b == BTN_DOWN) sel = sel == 0 ? 1 : sel >= 7 ? sel : t < 3 ? sel + 3 : 7;
+        if (b == BTN_UP) sel = sel == 0 ? 0 : sel == 7 ? 4 : sel == 8 ? 6 : t < 3 ? 0 : sel - 3;
+        if (b == BTN_RIGHT) sel = sel == 7 && upd ? 8 : sel >= 1 && sel <= 6 && t % 3 < 2 ? sel + 1 : sel;
+        if (b == BTN_LEFT) sel = sel == 8 ? 7 : sel >= 1 && sel <= 6 && t % 3 ? sel - 1 : sel;
+        *sel_io = sel;
+        if (b == BTN_HOME) return -1;
+        if (b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(460, 420, 180, 60))) return -2;
+        if (b == BTN_2 || (b == BTN_A && pointing() && hover < 0 && hit(200, 420, 170, 60))) return 13;
+        if (b == BTN_A && (!pointing() || hover >= 0)) {
+            if (sel == 0) return home->last ? 10 : 0;
+            if (sel == 7) return 11;
+            if (sel == 8) return 12;
+            return sel - 1;
+        }
+
+        background("Home", dev);
+        float rise = 14 * (1 - ease(ticks - start));
+        /* Continue playing */
+        const ws_stat_t *last = home->last;
+        panel(42, 70 + rise, 556, 104, 22, sel == 0);
+        if (last) {
+            GXTexObj *tex = box_cover(last->id);
+            if (tex) picture(tex, 58, 78 + rise, 63, 88, WHITE);
+            else { box(58, 78 + rise, 63, 88, 8, 0xd7e9f8ff); center(89, 112 + rise, 12, MUTED, last->id, 60); }
+            label(140, 82 + rise, 14, BLUE, "Continue playing", 300);
+            label(140, 103 + rise, 23, INK, last->title[0] ? last->title : last->id, 330);
+            char sum[120];
+            stats_summary(last, sum, sizeof sum);
+            label(140, 138 + rise, 14, MUTED, sum, 330);
+            box(490, 100 + rise, 92, 44, 22, sel == 0 ? AQUA : BLUE);
+            center(536, 111 + rise, 19, WHITE, "Play", 80);
+        } else {
+            store_logo(60, 84 + rise, 76);
+            label(152, 92 + rise, 23, INK, "Welcome to Wii Store", 420);
+            label(152, 128 + rise, 15, MUTED, "Your last game will wait for you here.", 420);
+        }
+        /* Sections */
+        for (int i = 0; i < count && i < 6; i++) {
+            float x = 42 + i % 3 * 190, y = 186 + i / 3 * 76 + rise;
+            panel(x, y, 176, 66, 18, sel == 1 + i);
+            tile_icon(i, x + 13, y + 13);
+            /* Two lines when the name is long, so it is never cut. */
+            char name[48], *cut = NULL;
+            snprintf(name, sizeof name, "%s", labels[i]);
+            if (text_width(name, 17) > 106)
+                for (char *p = name; *p; p++)
+                    if (*p == ' ') { *p = 0; if (text_width(name, 17) <= 106) cut = p; *p = ' '; }
+            if (cut) {
+                *cut = 0;
+                label(x + 62, y + 12, 17, INK, name, 108);
+                label(x + 62, y + 33, 17, INK, cut + 1, 108);
+            } else
+                label(x + 62, y + 22, 17, INK, name, 108);
+        }
+        /* Friends */
+        float fy = 344 + rise;
+        float fw = upd ? 366 : 556;
+        panel(42, fy, fw, 62, 18, sel == 7);
+        int unread = fs->unread;
+        box(58, fy + 22, 12, 12, 6, fs->online ? 0x1fb978ff : 0xb2c2d2ff);
+        const char *line = !home->profile ? "Create your profile to meet friends"
+                         : fs->taken ? "Your nickname is taken: change it in Profile"
+                         : known ? fs->line : "Looking for your friends...";
+        bool toast = unread > 0 && fs->last[0] && (ticks / 240) % 2;
+        label(82, fy + 9, 14, BLUE, toast ? (fs->invites ? "Game invitation" : "New message") : "Friends", 200);
+        label(82, fy + 29, 16, INK, toast ? fs->last : line, fw - (unread ? 110 : 60));
+        if (unread) {
+            char n[24];
+            snprintf(n, sizeof n, "%d new", unread > 99 ? 99 : unread);
+            float w = text_width(n, 14) + 24;
+            box(42 + fw - w - 14, fy + 19, w, 24, 12, BLUE);
+            center(42 + fw - w / 2 - 14, fy + 21, 14, WHITE, n, w);
+        }
+        if (upd) {
+            box(420, fy, 178, 62, 18, sel == 8 ? AQUA : BLUE);
+            center(509, fy + 9, 14, WHITE, "Update available", 170);
+            char v[40];
+            snprintf(v, sizeof v, "Get version %s", (const char *)home->update);
+            center(509, fy + 31, 16, WHITE, v, 170);
+        }
+        foot();
+        badge(43, 439, "A", "Open");
+        badge(222, 439, "2", "Profile");
+        badge(490, 439, "B", "Storage");
+        present();
+    }
+}
+
+/* Games Shop: the disc and the games on the drive as a grid of box covers. */
+int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io)
+{
+    const int cols = 5, page = 10;
+    int sel = clamp(*sel_io, n);
+    covers_open(dev->root);
+    for (;;) {
+        ws_button_t b = ui_poll_button();
+        int top = sel / page * page, hover = -1;
+        for (int i = 0; i < page && top + i < n; i++)
+            if (hit(44 + i % cols * 112, 88 + i / cols * 166, 104, 146)) hover = top + i;
+        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
+        if (hover >= 0) sel = hover;
+        *sel_io = sel;
+        if (b == BTN_HOME || b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(0, 420, 140, 60))) return -1;
+        if (b == BTN_A && n && (!pointing() || hover >= 0 || hit(460, 420, 180, 60))) return sel;
+        sel = move_grid(sel, n, b, cols, page);
+
+        background("Games Shop", dev);
+        if (!n) {
+            panel(60, 150, 520, 150, 22, false);
+            center(320, 186, 21, INK, "No games yet", 480);
+            center(320, 224, 16, MUTED, "Insert a disc, or copy your own discs to the drive", 480);
+            center(320, 250, 16, MUTED, "with USB Loader GX. Homebrew games are in Open Shop Channel.", 500);
+        }
+        top = sel / page * page;
+        for (int i = 0; i < page && top + i < n; i++) {
+            const ws_installed_t *it = &mine[top + i];
+            bool on = top + i == sel;
+            float x = 48 + i % cols * 112, y = 92 + i / cols * 166 - (on ? 5 : 0);
+            GXTexObj *tex = it->id[0] ? box_cover(it->id) : NULL;
+            if (on) box(x - 5, y - 5, 106, 144, 12, AQUA);
+            if (tex) picture(tex, x, y, 96, 134, WHITE);
+            else {
+                panel(x, y, 96, 134, 12, on);
+                center(x + 48, y + 56, 13, INK, it->name, 90);
+            }
+            if (disc_item(it)) {
+                box(x + 6, y + 110, 84, 18, 9, BLUE);
+                center(x + 48, y + 111, 12, WHITE, "In drive", 80);
+            }
+            center(x + 48, y + 142, 13, on ? BLUE : INK, it->name, 104);
+        }
+        if (n > page) {
+            char pg[24];
+            snprintf(pg, sizeof pg, "%d / %d", sel / page + 1, (n + page - 1) / page);
+            label(560, 62, 14, MUTED, pg, 70);
+        }
+        if (n) {
+            const ws_installed_t *it = &mine[sel];
+            char info[140];
+            snprintf(info, sizeof info, "%s   /   %s", it->name,
+                     disc_item(it) ? "in the drive" : !strcmp(it->platform, "gamecube") ? "GameCube" : "Wii");
+            label(50, 62, 14, MUTED, info, 490);
+        }
+        foot();
+        badge(22, 439, "B", "Back");
+        if (n > page) badge(200, 439, "+", "Next page");
+        badge(491, 439, "A", "Play");
+        present();
+    }
 }

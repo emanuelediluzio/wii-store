@@ -22,4 +22,6 @@ void stats_rate(const char *id, const char *title, const char *platform, int sta
 void stats_summary(const ws_stat_t *s, char *out, int n);
 /* Sends everything to the paired computer so its shop can suggest games. */
 void stats_sync(const char *server);
+/* The game played most recently, for "Continue playing"; NULL if none. */
+ws_stat_t *stats_latest(void);
 #endif

@@ -24,6 +24,9 @@ use std::{
 };
 
 struct App {
+    frames: u32,
+    /// Remote Play tab, created the first time it is opened.
+    remote: Option<wrp::ui::App>,
     player: player::Player,
     chat: friends::Chat,
     preview: preview::Preview,
@@ -48,8 +51,15 @@ impl App {
             .ok()
             .filter(|s| uuid::Uuid::parse_str(s).is_ok())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+        let mut preview: preview::Preview = Default::default();
+        // WIISTORE_TAB=5 opens a tab at start (for screenshots and tests).
+        if let Some(tab) = std::env::var("WIISTORE_TAB").ok().and_then(|t| t.parse().ok()) {
+            preview.tab = tab;
+        }
         Self {
-            preview: Default::default(),
+            frames: 0,
+            remote: None,
+            preview,
             player: player::Player::new(&home),
             chat: friends::Chat::new(&home),
             online: false,
@@ -57,7 +67,12 @@ impl App {
             home,
             roots,
             key,
-            ip: local_ip_address::local_ip().unwrap_or_else(|_| [127, 0, 0, 1].into()),
+            // WIISTORE_IP hides the real address in screenshots.
+            ip: std::env::var("WIISTORE_IP")
+                .ok()
+                .and_then(|ip| ip.parse().ok())
+                .or_else(|| local_ip_address::local_ip().ok())
+                .unwrap_or_else(|| [127, 0, 0, 1].into()),
             active: None,
             status: String::new(),
         }
@@ -93,12 +108,71 @@ impl App {
         self.active = Some(session.start(self.ip)?);
         Ok(())
     }
+    /// Remote Play, started the first time it is needed, with this app's folders and Dolphin.
+    fn remote(&mut self, ctx: &egui::Context) -> &mut wrp::ui::App {
+        // The rest of the app is in English.
+        if self.remote.is_none() && std::env::var_os("WRP_LANG").is_none() {
+            std::env::set_var("WRP_LANG", "en");
+        }
+        let host = wrp::ui::Host {
+            folders: player::Player::folders(
+                &self.home,
+                &self.roots,
+                self.preview.destination.as_ref(),
+            ),
+            dolphin: self.player.dolphin(),
+        };
+        let remote = self.remote.get_or_insert_with(|| {
+            let mut app = wrp::ui::App::with_context(ctx, false);
+            // Play time and "now playing" count here as in My games.
+            app.on_play(Arc::new(|g, time| match time {
+                None => {
+                    let platform = if g.gamecube { "gamecube" } else { "wii" };
+                    stats::started(&g.id, &g.title, platform);
+                    friends::announce(&g.title);
+                }
+                Some(t) => stats::played(&g.id, t.as_secs()),
+            }));
+            app
+        });
+        remote.set_host(ctx, host);
+        remote
+    }
     fn url(&self) -> String {
         format!("http://{}:8090/{}", self.ip, self.key)
     }
 }
+/// For checking the window: WIISTORE_SCREENSHOT=<png> saves a picture of it and quits.
+fn screenshot(ctx: &egui::Context, frames: &mut u32) {
+    let Some(path) = std::env::var_os("WIISTORE_SCREENSHOT") else { return };
+    *frames += 1;
+    ctx.request_repaint();
+    // WIISTORE_FRAMES waits longer, for pages that load from the network.
+    let wait = std::env::var("WIISTORE_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(240);
+    if *frames == wait {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+    }
+    let shot = ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+            _ => None,
+        })
+    });
+    if let Some(img) = shot {
+        let _ = image::save_buffer(
+            path,
+            img.as_raw(),
+            img.width() as u32,
+            img.height() as u32,
+            image::ColorType::Rgba8,
+        );
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        screenshot(ctx, &mut self.frames);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -108,6 +182,21 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::symmetric(28, 14))
                     .show(ui, |ui| {
                         self.preview.transfer(ui);
+                        if self.preview.tab == 5 {
+                            let remote = self.remote(ctx);
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.set_max_width(ui.available_width().min(980.));
+                                        ui.with_layout(
+                                            egui::Layout::top_down(egui::Align::Min),
+                                            |ui| remote.embedded(ui),
+                                        );
+                                    });
+                                });
+                            return;
+                        }
                         if self.preview.tab == 4 {
                             crate::theme::panel().show(ui, |ui| {
                                 self.chat.show(
@@ -125,6 +214,16 @@ impl eframe::App for App {
                                 &self.roots,
                                 self.preview.destination.as_ref(),
                             );
+                            if let Some(g) = self.player.remote.take() {
+                                let game = wrp::games::Game {
+                                    id: g.id,
+                                    title: g.title,
+                                    gamecube: g.platform == "gamecube",
+                                    path: g.source,
+                                };
+                                self.remote(ctx).play_game(ctx, game);
+                                self.preview.tab = 5;
+                            }
                             return;
                         }
                         if self.preview.store(ui, &self.home, &self.roots) {
@@ -185,7 +284,7 @@ impl App {
                 });
                 ui.label(
                     egui::RichText::new(format!(
-                        "On the Wii open Games Shop and type   {}   code   {}",
+                        "On the Wii open Connect a computer and type   {}   code   {}",
                         self.ip,
                         pair::code()
                     ))
@@ -457,8 +556,8 @@ impl App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1050., 790.])
-            .with_min_inner_size([940., 670.])
+            .with_inner_size([1100., 790.])
+            .with_min_inner_size([1020., 670.])
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png"))
                     .expect("Wii Store icon"),
@@ -471,11 +570,12 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::setup(&cc.egui_ctx);
-            Ok(Box::new(App::new(
+            let home = std::env::var_os("WIISTORE_HOME").map(PathBuf::from).unwrap_or_else(|| {
                 dirs::data_local_dir()
                     .expect("No app data directory")
-                    .join("WiiStore"),
-            )))
+                    .join("WiiStore")
+            });
+            Ok(Box::new(App::new(home)))
         }),
     )
 }

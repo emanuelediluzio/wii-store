@@ -25,6 +25,8 @@ pub struct Player {
     playing: Option<(OutputStream, Sink)>,
     volume: f32,
     detail: Option<String>,
+    /// "Play with Wii saves" was pressed: main.rs hands the game to Remote Play.
+    pub(crate) remote: Option<library::Game>,
 }
 fn find() -> Option<PathBuf> {
     let mut paths = vec![
@@ -72,6 +74,8 @@ impl Player {
     pub fn new(home: &Path) -> Self {
         Self {
             volume: 0.24,
+            // WIISTORE_GAME=RMCP01 opens a game's page at start (for screenshots).
+            detail: std::env::var("WIISTORE_GAME").ok(),
             emulator: fs::read_to_string(home.join("dolphin.txt"))
                 .ok()
                 .map(PathBuf::from)
@@ -80,9 +84,23 @@ impl Player {
             ..Default::default()
         }
     }
-    fn scan(&mut self, mut roots: Vec<PathBuf>, home: &Path) {
+    /// Dolphin, as chosen in My games.
+    pub fn dolphin(&self) -> Option<PathBuf> {
+        self.emulator.clone()
+    }
+    /// The folders My games shows, which Remote Play shows too.
+    pub fn folders(home: &Path, roots: &[PathBuf], dest: Option<&PathBuf>) -> Vec<PathBuf> {
+        let mut dirs = roots.to_vec();
+        if let Some(dir) = dest {
+            if !dirs.contains(dir) {
+                dirs.push(dir.clone())
+            }
+        }
+        dirs.push(home.join("From Wii"));
+        dirs
+    }
+    fn scan(&mut self, roots: Vec<PathBuf>, home: &Path) {
         let dir = home.join("covers-3d");
-        roots.push(home.join("From Wii"));
         let (tx, rx) = mpsc::channel();
         self.scan = Some(rx);
         let (send, recv) = mpsc::channel();
@@ -135,13 +153,7 @@ impl Player {
         ui.horizontal_wrapped(|ui| {
             ui.heading("My games");
             if ui.button("Refresh").clicked() || !self.initialized {
-                let mut dirs = roots.to_vec();
-                if let Some(dir) = dest {
-                    if !dirs.contains(dir) {
-                        dirs.push(dir.clone())
-                    }
-                }
-                self.scan(dirs, home);
+                self.scan(Self::folders(home, roots, dest), home);
             }
             if ui.button("Choose Dolphin…").clicked() {
                 if let Some(mut f) = rfd::FileDialog::new().pick_file() {
@@ -197,7 +209,8 @@ impl Player {
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search games"));
             for (i, p) in ["All", "Wii", "GameCube"].iter().enumerate() {
-                ui.selectable_value(&mut self.platform, i, *p);
+                let color = if self.platform == i { theme::WHITE } else { theme::INK };
+                ui.selectable_value(&mut self.platform, i, egui::RichText::new(*p).color(color));
             }
         });
         if self.scan.is_some() || self.art.is_some() {
@@ -380,9 +393,18 @@ impl Player {
                     ui.label(egui::RichText::new("Progress").color(theme::MUTED).size(14.));
                     ui.label(egui::RichText::new(stats::summary(&e)).size(17.).color(theme::INK));
                     ui.add_space(18.);
-                    if ui.add(theme::button("Play in Dolphin", 190., true)).clicked() {
-                        self.start(&g.source.clone(), Some(g));
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.add(theme::button("Play in Dolphin", 190., true)).clicked() {
+                            self.start(&g.source.clone(), Some(g));
+                        }
+                        if ui.add(theme::button("Play with Wii saves", 220., false)).clicked() {
+                            self.remote = Some(g.clone());
+                        }
+                    });
+                    ui.colored_label(
+                        theme::MUTED,
+                        "With Wii saves: Remote Play gets your progress from the Wii and sends it back.",
+                    );
                     if !self.status.is_empty() {
                         ui.label(&self.status);
                     }

@@ -28,6 +28,8 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <ogc/lwp_watchdog.h>
+#include "update.h"
+#include "version.h"
 
 static const char *result_text(ws_install_result_t r)
 {
@@ -299,7 +301,7 @@ static int fetch_homebrew(const char *server, const char *query, const char *cat
 /* Games Shop without config.ini: type the computer's address and pairing code once. */
 static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
 {
-    ui_message("Games Shop shows the games on your computer.\n\n"
+    ui_message("Play and copy the games on your computer.\n\n"
                "Open Wii Store on your Mac or PC on this network.\n"
                "It shows an address and a six-digit code: type them next.");
     if (ui_wait_button() == BTN_B) return false;
@@ -436,8 +438,13 @@ static void run_homebrew(const ws_config_t *cfg, ws_storage_t *dev)
 }
 
 static bool net_ready;
+static volatile bool bg_net_trying;
 static bool ensure_net(void)
 {
+    for (int t = 0; bg_net_trying; t++) {
+        if (ui_poll_button() == BTN_B) return false;
+        ui_loading("Network", "Connecting to the network...", t);
+    }
     if (!net_ready) {
         ui_message("Connecting to the network...");
         net_ready = http_init() == 0;
@@ -446,92 +453,29 @@ static bool ensure_net(void)
 }
 
 static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t **out, int *out_count);
+static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
-static ws_hb_catalog_t *shop_hb;
-static int by_release(const void *p, const void *q)
-{
-    const ws_homebrew_t *a = &shop_hb->apps[*(const int *)p], *b = &shop_hb->apps[*(const int *)q];
-    return a->released < b->released ? 1 : a->released > b->released ? -1 : 0;
-}
 
-/* Games Shop on the Wii alone: your games, then free homebrew games from Open Shop Channel. */
+/* Games Shop: the disc and your games on the drive. Homebrew games live in Open Shop Channel. */
 static void run_games_shop(const ws_config_t *cfg, ws_storage_t *dev)
 {
-    static const char *picks[] = {"supertux", "cavestory", "VVVVVV", "neverball", "openttd",
-                                  "ClassiCube", "abuse", "chromono", "tetwiis", "SpaceCadetPinball"};
-    ws_hb_catalog_t hb;
-    memset(&hb, 0, sizeof hb);
-    covers_open(dev->root);
-    if (!ensure_net() || fetch_homebrew("", "", "games", &hb) != 0) {
-        memset(&hb, 0, sizeof hb);
-        ui_message("Homebrew games are unavailable right now.\nYour own games are still here.");
-        ui_wait_button();
-    }
-    static int newest[16], chosen[16];
-    int nrow[2] = {0, 0};
-    int order[512], n = hb.count < 512 ? hb.count : 512;
-    for (int i = 0; i < n; i++) order[i] = i;
-    shop_hb = &hb;
-    qsort(order, n, sizeof *order, by_release);
-    for (int i = 0; i < n && nrow[0] < 12; i++) newest[nrow[0]++] = order[i];
-    for (unsigned k = 0; k < sizeof picks / sizeof *picks && nrow[1] < 16; k++)
-        for (int i = 0; i < hb.count; i++)
-            if (!strcasecmp(hb.apps[i].name, picks[k])) { chosen[nrow[1]++] = i; break; }
-    const int *const rows[2] = {newest, chosen};
-    int row = 0, col = 0;
+    int sel = 0;
     for (;;) {
         ws_installed_t *mine;
         int count;
-        if (!load_library(dev, "Games Shop", &mine, &count)) break;
-        /* Only games here: homebrew apps live in My games. */
+        if (!load_library(dev, "Games Shop", &mine, &count)) return;
         int games = 0;
         for (int i = 0; i < count; i++)
             if (strcmp(mine[i].platform, "app")) mine[games++] = mine[i];
-        int k = ui_games_shop(mine, games, &hb, rows, nrow, dev, &row, &col);
-        if (k >= 0 && k < 1000) {
-            ws_installed_t cur = mine[k];
+        int k = ui_games_grid(mine, games, dev, &sel);
+        if (k < 0) {
             free(mine);
-            open_item(cfg, dev, cur);
-            continue;
+            return;
         }
+        ws_installed_t cur = mine[k];
         free(mine);
-        if (k == -1) break;
-        ws_config_t own = *cfg;
-        own.server[0] = 0; /* homebrew games always come straight from Open Shop Channel */
-        if (k == -2) { run_homebrew_in(&own, dev, "games", ""); continue; }
-        if (k == -3) {
-            char q[64] = "";
-            if (ui_input_text("Search homebrew games", q, sizeof q) && *q) run_homebrew_in(&own, dev, "games", q);
-            continue;
-        }
-        const ws_homebrew_t *app = &hb.apps[k - 1000];
-        storage_refresh_free(dev);
-        if (!ui_hb_detail(app, dev, "")) continue;
-        if (app->installed_size && app->installed_size + 67108864ULL > dev->free_bytes) {
-            ui_message("Not enough space on %s.", dev->name);
-            ui_wait_button();
-            continue;
-        }
-        int rc = homebrew_install("", app, dev->root, ui_progress, NULL);
-        storage_refresh_free(dev);
-        if (rc) {
-            ui_message(rc == -2 ? "Cancelled." : "Could not install %s.", app->display_name);
-            ui_wait_button();
-            continue;
-        }
-        ui_message("%s is installed.\n\nPress A to play now, B to stay in the shop.", app->display_name);
-        if (ui_wait_button() == BTN_A) {
-            ws_installed_t it;
-            memset(&it, 0, sizeof it);
-            snprintf(it.name, sizeof it.name, "%s", app->name);
-            snprintf(it.platform, sizeof it.platform, "app");
-            snprintf(it.path, sizeof it.path, "%sapps/%s", dev->root, app->name);
-            ui_message("Starting %s...", app->display_name);
-            ui_message("%s", play_installed(&it, dev));
-            ui_wait_button();
-        }
+        open_item(cfg, dev, cur);
     }
-    homebrew_free(&hb);
 }
 
 static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)
@@ -582,9 +526,15 @@ static void ensure_loader(const ws_config_t *cfg, ws_storage_t *dev, const char 
     snprintf(path, sizeof path, "sd:/apps/%s/boot.dol", dir);
     if (access(path, F_OK) == 0) return;
     snprintf(path, sizeof path, "%sapps/%s/boot.dol", dev->root, dir);
-    if (access(path, F_OK) == 0 || !cfg->server[0]) return;
+    if (access(path, F_OK) == 0) return;
     ui_message("%s is needed to play this game.\n\nA: install it now from Open Shop Channel\nB: not now", title);
     if (ui_wait_button() != BTN_A) return;
+    /* Without a computer the catalog comes straight from Open Shop Channel. */
+    if (!cfg->server[0] && !ensure_net()) {
+        ui_message("No network. Check the Wii Internet settings.");
+        ui_wait_button();
+        return;
+    }
     ws_hb_catalog_t hb = {0};
     ui_message("Looking up %s...", title);
     int found = -1;
@@ -717,17 +667,7 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
         ui_message("%s", open_gx(dev));
         ui_wait_button();
     } else if (act == 6) {
-        if (!strcmp(cur.platform, "wii"))
-            ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
-        else if (!strcmp(cur.platform, "gamecube"))
-            ensure_loader(cfg, dev, "nintendont", "Nintendont");
-        if (cur.id[0]) {
-            stats_started(cur.id, cur.name, cur.platform);
-            ui_friends_announce(cfg, cur.name);
-        }
-        ui_message("Starting %s...", cur.name);
-        ui_message("%s", play_installed(&cur, dev));
-        ui_wait_button();
+        play_item(cfg, dev, cur);
     } else if (act == 1 && cur.id[0]) {
         ui_message("Updating cover...");
         if (!install_cover(cfg->server, dev, cur.id, cfg->desktop))
@@ -758,6 +698,170 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
     }
 }
 
+/* ---- Home: continue playing, friends and updates ------------------------------------ */
+
+static ws_home_t home;
+static ws_friends_status_t home_slots[2];
+static volatile bool home_active, bg_busy, bg_stop;
+static volatile bool bg_kick; /* ask for a fresh friends summary now */
+static char self_root[16] = "sd:/";
+
+static void *home_job(void *arg)
+{
+    (void)arg;
+    bool checked = false;
+    int slot = 0;
+    u64 next = 0;
+    while (!bg_stop) {
+        if (!home_active) { usleep(100000); continue; }
+        bg_busy = true;
+        if (!net_ready) {
+            bg_net_trying = true;
+            net_ready = http_init() == 0;
+            bg_net_trying = false;
+        }
+        if (net_ready && home_active && !checked) {
+            char v[24];
+            unsigned size;
+            if (update_check(v, sizeof v, &size)) snprintf((char *)home.update, sizeof home.update, "%s", v);
+            checked = true;
+        }
+        if (net_ready && home_active && home.profile && (bg_kick || gettime() >= next)) {
+            bg_kick = false;
+            int rc = ui_friends_status(&home_slots[slot]);
+            /* Keep the last good news on screen when one request fails, and retry soon. */
+            if (rc == 0 || !home.friends || home_slots[slot].taken) {
+                home.friends = &home_slots[slot];
+                slot ^= 1;
+            }
+            next = gettime() + secs_to_ticks(rc == 0 ? 25 : 5);
+        }
+        bg_busy = false;
+        for (int i = 0; i < 5 && home_active && !bg_kick; i++) usleep(100000);
+    }
+    return NULL;
+}
+
+/* Stop asking for news while away from the home screen. A request already under way
+   finishes on its own: http.c lets the two threads take turns. */
+static void home_pause(void)
+{
+    home_active = false;
+}
+
+static void home_start(const ws_config_t *cfg, ws_storage_t *dev)
+{
+    static u8 stack[64 * 1024] ATTRIBUTE_ALIGN(32);
+    static lwp_t th = LWP_THREAD_NULL;
+    home.profile = ui_profile_ready(cfg);
+    home.last = stats_latest();
+    covers_open(dev->root);
+    if (th == LWP_THREAD_NULL && LWP_CreateThread(&th, home_job, NULL, stack, sizeof stack, 20) < 0)
+        th = LWP_THREAD_NULL;
+    home_active = true;
+}
+
+/* With the Wii Store channel installed, offer once to come back here after Wii games. */
+static void ask_return_to(void)
+{
+    if (!ws_channel_installed() || gx_return_state() != 0) return;
+    char path[64], answer[8] = "";
+    snprintf(path, sizeof path, "%sapps/wii-store/return.txt", self_root);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (!fgets(answer, sizeof answer, f)) answer[0] = 0;
+        fclose(f);
+    }
+    if (!strncmp(answer, "no", 2)) return;
+    bool yes = !strncmp(answer, "yes", 3);
+    if (!yes) {
+        ui_message("Come back to Wii Store after the game?\n\nWhen you leave a Wii game, USB Loader GX\nwill start the Wii Store channel.\n\nA: yes   B: no, go to the Wii Menu");
+        yes = ui_wait_button() == BTN_A;
+        if ((f = fopen(path, "w"))) {
+            fputs(yes ? "yes\n" : "no\n", f);
+            fclose(f);
+        }
+    }
+    if (yes && !gx_set_return(true)) {
+        ui_message("Could not change the USB Loader GX settings.\nThe game starts as usual.");
+        ui_wait_button();
+    }
+}
+
+/* Starts a game straight away, the same way the game page's Play does. */
+static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur)
+{
+    if (disc_item(&cur)) {
+        if (!strcmp(cur.platform, "discgc")) ensure_loader(cfg, dev, "nintendont", "Nintendont");
+        stats_started(cur.id, cur.name, cur.platform);
+        ui_friends_announce(cfg, cur.name);
+        ui_message("Starting %s...", cur.name);
+        ui_message("%s", play_disc(&cur, dev));
+        ui_wait_button();
+        return;
+    }
+    if (!strcmp(cur.platform, "wii")) {
+        ensure_loader(cfg, dev, "usbloader_gx", "USB Loader GX");
+        ask_return_to();
+    } else if (!strcmp(cur.platform, "gamecube")) ensure_loader(cfg, dev, "nintendont", "Nintendont");
+    if (cur.id[0]) {
+        stats_started(cur.id, cur.name, cur.platform);
+        ui_friends_announce(cfg, cur.name);
+    }
+    ui_message("Starting %s...", cur.name);
+    ui_message("%s", play_installed(&cur, dev));
+    ui_wait_button();
+}
+
+static void continue_playing(const ws_config_t *cfg, ws_storage_t *dev, const ws_stat_t *last)
+{
+    ws_installed_t *items;
+    int count;
+    if (!load_library(dev, "Continue playing", &items, &count)) return;
+    int found = -1;
+    for (int i = 0; i < count && found < 0; i++)
+        if (!strcmp(items[i].id, last->id)) found = i;
+    if (found < 0) {
+        free(items);
+        ui_message("%s is not on %s\nor in the disc drive.", last->title[0] ? last->title : last->id, dev->name);
+        ui_wait_button();
+        return;
+    }
+    ws_installed_t cur = items[found];
+    free(items);
+    play_item(cfg, dev, cur);
+}
+
+static void run_update(void)
+{
+    char v[24];
+    snprintf(v, sizeof v, "%s", (const char *)home.update);
+    ui_message("Wii Store %s is available. You have %s.\n\nA: update now   B: later", v, WS_VERSION);
+    if (ui_wait_button() != BTN_A) return;
+    if (!ensure_net()) return;
+    char again[24];
+    unsigned size = 0;
+    if (!update_check(again, sizeof again, &size)) {
+        ui_message("The update is not reachable right now.\nTry again later.");
+        ui_wait_button();
+        return;
+    }
+    int rc = update_install(self_root, size, ui_progress, (void *)"Updating Wii Store");
+    if (rc) {
+        ui_message(rc == -2 ? "Update cancelled. Nothing was changed."
+                            : "The update failed. Nothing was changed.\nTry again later.");
+        ui_wait_button();
+        return;
+    }
+    home.update[0] = 0;
+    ui_message("Wii Store %s is installed.\n\nPress A to restart it now.", again);
+    ui_wait_button();
+    char path[64];
+    snprintf(path, sizeof path, "%sapps/wii-store/boot.dol", self_root);
+    ui_message("%s", play_restart(path));
+    ui_wait_button();
+}
+
 static void run_installed(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
@@ -781,13 +885,16 @@ int main(int argc, char **argv)
 {
     ui_init();
     dbg_init(argc, argv);
+    if (argc > 0 && argv[0] && !strncmp(argv[0], "usb:/", 5)) strcpy(self_root, "usb:/");
     ui_splash("Starting Wii Store", 0, 70);
     music_start();
     ui_splash("Checking SD and USB", 70, 110);
 
     ws_storage_t devs[DEV_COUNT];
-    if (storage_init(devs) == 0) {
-        ui_message("No FAT32 SD card or USB drive found.");
+    if (storage_init(devs, !strcmp(self_root, "usb:/")) == 0) {
+        ui_message("No FAT32 SD card or USB drive found.\n%s\nIOS%d v%d, AHB %s\n%s %s", storage_report,
+                   IOS_GetVersion(), IOS_GetRevision(), *(volatile u32 *)0xCD800064 == 0xFFFFFFFF ? "open" : "closed",
+                   argc > 0 && argv[0] ? argv[0] : "no path", argc > 1 && argv[1] ? argv[1] : "");
         ui_wait_button();
         music_stop();
         return 0;
@@ -819,7 +926,22 @@ int main(int argc, char **argv)
                                   "Connect a computer", "Storage"};
             int k;
             bool paired = false;
-            while ((k = ui_select_offline(dev, opts, 6)) >= 0 && k <= 4) {
+            static int home_sel = 0;
+            for (;;) {
+                home_start(&cfg, dev);
+                k = ui_home(dev, opts, 6, &home, &home_sel);
+                home_pause();
+                if (k == 5) k = -2;
+                if (k < 0) break;
+                if (k == 10) { continue_playing(&cfg, dev, home.last); continue; }
+                if (k == 12) { run_update(); continue; }
+                if (k == 13) {
+                    ui_profile(dev, !home.profile);
+                    bg_kick = true;
+                    continue;
+                }
+                if (k == 11) k = 3;
+                if (k == 3) bg_kick = true;
                 if (k == 4) {
                     if ((paired = pair_computer(&cfg, dev))) break;
                     continue;
@@ -877,6 +999,9 @@ int main(int argc, char **argv)
     }
 
 out:
+    home_pause();
+    bg_stop = true;
+    for (int i = 0; bg_busy && i < 300; i++) VIDEO_WaitVSync();
     music_stop();
     artwork_shutdown();
     storage_shutdown();

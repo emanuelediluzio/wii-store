@@ -15,7 +15,8 @@ typedef struct {
 } ws_storage_t;
 
 /* Monta SD e USB (FAT32). Ritorna quante periferiche sono montate. */
-int  storage_init(ws_storage_t devs[DEV_COUNT]);
+extern char storage_report[160];
+int  storage_init(ws_storage_t devs[DEV_COUNT], bool usb_expected);
 void storage_refresh_free(ws_storage_t *dev);
 void storage_shutdown(void);
 

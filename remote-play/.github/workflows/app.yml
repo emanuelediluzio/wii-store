@@ -1,0 +1,64 @@
+name: App
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["app/**", "sync/**", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["app/**", "sync/**", ".github/workflows/app.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, name: linux-x86_64}
+          - {os: windows-latest, name: windows-x86_64}
+          - {os: macos-latest, name: macos-universal}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --locked
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked
+          mkdir -p dist/wii-remote-play && cp target/release/wii-remote-play assets/logo.png dist/wii-remote-play/
+          tar -C dist -czf wii-remote-play-${{ matrix.name }}.tar.gz wii-remote-play
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked
+          7z a wii-remote-play-${{ matrix.name }}.zip ./target/release/wii-remote-play.exe
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          sh bundle-macos.sh target/x86_64-apple-darwin/release/wii-remote-play target/aarch64-apple-darwin/release/wii-remote-play
+          ditto -c -k --keepParent "dist/Wii Remote Play.app" wii-remote-play-${{ matrix.name }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wii-remote-play-${{ matrix.name }}
+          path: app/wii-remote-play-*.*
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: files, merge-multiple: true}
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Wii Remote Play $GITHUB_REF_NAME" --notes-file docs/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

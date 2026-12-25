@@ -13,6 +13,8 @@
 #include <strings.h>
 #include "artwork.h"
 #include "play.h"
+#include "ios_handoff.h"
+#include "meta_args.h"
 
 extern const u8 relocate_begin[], relocate_end[];
 
@@ -103,7 +105,7 @@ static const char *boot_dol(const char *path, const void *tail, int tail_len)
     /* Start the next loader on a fresh IOS, as the Homebrew Channel does: otherwise
        USB Loader GX finds the USB port still held and waits for it in vain. */
     USB_Deinitialize();
-    IOS_ReloadIOS(IOS_GetVersion());
+    ios_handoff();
     GX_DrawDone();
     VIDEO_SetBlack(true);
     VIDEO_Flush();
@@ -112,6 +114,20 @@ static const char *boot_dol(const char *path, const void *tail, int tail_len)
     IRQ_Disable();
     ((void (*)(void *))stub)(image);
     __builtin_unreachable();
+}
+
+/* The arguments in the meta.xml next to a boot.dol, as the Homebrew Channel passes them. */
+static int app_args(const char *dol, char *out, int room)
+{
+    char path[320];
+    const char *slash = strrchr(dol, '/');
+    if (!slash || snprintf(path, sizeof path, "%.*s/meta.xml", (int)(slash - dol), dol) >= (int)sizeof path) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    static char xml[16384];
+    xml[fread(xml, 1, sizeof xml - 1, f)] = 0;
+    fclose(f);
+    return meta_args(xml, out, room);
 }
 
 /* Nintendont's NIN_CFG v11 (common/include/CommonConfig.h), passed as argv[1]. */
@@ -153,6 +169,8 @@ static const char *boot_nintendont(const char *game_path, const char *id, bool u
     return boot_dol(path, &cfg, sizeof cfg);
 }
 
+const char *play_restart(const char *path) { return boot_dol(path, NULL, 0); }
+
 const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
 {
     if (!strcmp(disc->platform, "discgc"))
@@ -167,7 +185,7 @@ const char *play_disc(const ws_installed_t *disc, const ws_storage_t *dev)
     /* Start the next loader on a fresh IOS, as the Homebrew Channel does: otherwise
        USB Loader GX finds the USB port still held and waits for it in vain. */
     USB_Deinitialize();
-    IOS_ReloadIOS(IOS_GetVersion());
+    ios_handoff();
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
     return "Could not return to the Wii Menu.";
 }
@@ -179,7 +197,8 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
         snprintf(path, sizeof path, "%s/boot.dol", game->path);
         if (!strcasecmp(game->name, "usbloader_gx") && in_dolphin())
             return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
-        return boot_dol(path, NULL, 0);
+        char tail[1024];
+        return boot_dol(path, tail, app_args(path, tail, sizeof tail));
     }
     for (int i = 0; i < 6; ++i)
         if (!isalnum((unsigned char)game->id[i])) return "Invalid game ID.";
@@ -192,12 +211,14 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
     if (!storage_game_installed(dev, game->id)) return "Game file missing. Reinstall first.";
     if (in_dolphin())
         return "USB Loader GX requires a console here.\nOpen the disc image in Dolphin.";
-    char path[64], tail[64];
+    char path[64], tail[1024];
     strcpy(path, "sd:/apps/usbloader_gx/boot.dol");
     if (access(path, F_OK) != 0 && dev->id == DEV_USB)
         strcpy(path, "usb:/apps/usbloader_gx/boot.dol");
     if (access(path, F_OK) != 0) return "Install USB Loader GX in sd:/apps/usbloader_gx/";
-    int n = sprintf(tail, "-sdmode=%d", dev->id == DEV_SD) + 1;
+    /* First GX's own arguments (which IOS and USB port to use), then ours, which win. */
+    int n = app_args(path, tail, sizeof tail - 32);
+    n += sprintf(tail + n, "-sdmode=%d", dev->id == DEV_SD) + 1;
     n += sprintf(tail + n, "%s", game->id) + 1;
     return boot_dol(path, tail, n);
 }

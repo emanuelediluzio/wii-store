@@ -40,6 +40,8 @@ int online_fetch(const char *server, unsigned page, const ws_filters_t *filters,
 int  homebrew_fetch(const char *server, const char *query,
                     const char *category, ws_hb_catalog_t *out);
 void homebrew_free(ws_hb_catalog_t *c);
+/* Extracts a ZIP under root (apps/... kept, other paths go to apps/<slug>/); CRC checked. */
+int homebrew_unzip(const char *zip, const char *root, const char *slug);
 int  homebrew_install(const char *server, const ws_homebrew_t *hb,
                       const char *root, http_progress_cb cb, void *user);
 

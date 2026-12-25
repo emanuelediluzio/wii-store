@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Wii Remote Play Sync</name>
+  <coder>emanuelediluzio</coder>
+  <version>0.1.0</version>
+  <release_date>20261221000000</release_date>
+  <short_description>Sync saves with your Remote Play server</short_description>
+  <long_description>Uploads changed saves to the wii-remote-play server and writes back the progress made in Dolphin, keeping a backup of every save it replaces. Started automatically when the Wii is woken remotely.</long_description>
+  <ahb_access/>
+</app>

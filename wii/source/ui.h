@@ -8,6 +8,7 @@
 #include "storage.h"
 void ui_friends(const ws_config_t *,const ws_storage_t *);
 #include "homebrew.h"
+#include "stats.h"
 #include "storage.h"
 
 typedef enum {
@@ -66,6 +67,8 @@ void ui_splash(const char *status, int start, int end);
 int ui_games_shop(const ws_installed_t *mine, int nmine, const ws_hb_catalog_t *hb,
                   const int *const rows[2], const int nrow[2], const ws_storage_t *dev,
                   int *row_io, int *col_io);
+/* Games Shop: your disc and drive games as covers. Returns an index, -1 back. */
+int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io);
 /* One frame of the animated loading screen; t counts frames. */
 void ui_loading(const char *section, const char *status, int t);
 bool confirm_remove_copy(const ws_installed_t *item);
@@ -76,4 +79,29 @@ int ui_game_page(const ws_installed_t *item, bool disc);
 int ui_select_offline(const ws_storage_t *dev, const char **labels, int count);
 /* Announces a started game in the current Friends room (or the computer's room). */
 void ui_friends_announce(const ws_config_t *cfg, const char *title);
+/* What the home screen shows about friends, filled by ui_friends_status. */
+typedef struct {
+    bool ok, taken;       /* ok: the service answered; taken: our nickname belongs to someone else */
+    int online, unread, invites, nfriends;
+    char code[20];
+    char line[120];       /* "Luigi is playing Mario Kart Wii" */
+    char last[150];       /* newest unread message, "Luigi: see you online" */
+} ws_friends_status_t;
+/* Loads the profile; false when no nickname was chosen yet. */
+bool ui_profile_ready(const ws_config_t *cfg);
+/* Asks the friends service for the home summary (blocking, safe in a worker thread). */
+int ui_friends_status(ws_friends_status_t *st);
+/* Profile page: picture, nickname, about me and friend code. setup: first time, nickname required. */
+bool ui_profile(const ws_storage_t *dev, bool setup);
+
+typedef struct {
+    const ws_stat_t *last;     /* Continue playing, or NULL */
+    bool profile;              /* a nickname exists */
+    /* Swapped by the background thread; NULL until the first reply. */
+    const ws_friends_status_t *volatile friends;
+    volatile char update[24];                     /* newer version available, or "" */
+} ws_home_t;
+/* Home: 0..count-1 a section, 10 continue playing, 11 friends, 12 update, 13 profile,
+   -1 HOME (exit), -2 B (storage). */
+int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_home_t *home, int *sel_io);
 #endif

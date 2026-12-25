@@ -1,24 +1,33 @@
-# Wii Store channel for Dolphin
+# Wii Store channel
 
-This experimental, unsigned standalone channel embeds a specific build of Wii Store. Rebuild and reinstall the WAD to update it. Keep the SD configuration in `apps/wii-store/config.ini`. Use a separate Dolphin user directory with your own Wii Menu and IOS58. Back up the directory first and check that title ID `0001000157535451` (WSTQ) is unused. Never install this test WAD on a physical Wii. For normal installations, use the Homebrew Channel ZIP.
+`Wii-Store-Channel.wad` is a Wii Menu channel (title `00010001-WSTQ`, region free, IOS58, AHB access like the Homebrew Channel) with the Wii Store banner, animation and chime. Its program is the small forwarder in [`forwarder/`](forwarder): it starts `apps/wii-store/boot.dol` from the SD card, or else from the USB drive, and passes that path as `argv[0]`. Wii Store keeps updating itself as a Homebrew Channel app; the channel never needs to change.
 
-## Build from source
+How to install it on a console, and the backup to make first, is in the [user guide](../docs/wii-guide.md#wii-store-as-a-channel).
 
-Use Python 3.11 or newer, a C compiler, pkg-config, libpng, librsvg (rsvg-convert), and an isolated Python 2.7 interpreter for Alameda. Build the Wii executable as described in the [main guide](../README.md). Run from the repository root with PYTHON2 set to the interpreter's absolute path.
+The WAD is fakesigned: zero signatures, with the ticket and TMD bodies adjusted so their SHA-1 starts with `00`, which WAD managers on a patched IOS accept. It carries Nintendo's public certificate chain (CA, CP and XS certificates) so that ES can install it. No console keys and no Nintendo content are used.
+
+## Build
+
+The forwarder is built by the `Wii` GitHub Actions workflow (artifact `Wii-Store-Channel-Forwarder`, which also holds `forwarder-debug.dol`, a variant that prints each step on screen and to Dolphin's log). Locally, with devkitPPC: `make -C channel/forwarder`.
+
+The banner is built once with [fail0verflow's HBC tools](https://github.com/fail0verflow/hbc) (Alameda, png2tpl, mkbns) and an isolated Python 2.7 for Alameda. Rebuild it only to change the artwork:
 
 ```sh
 work=$(mktemp -d)
 git clone https://github.com/fail0verflow/hbc "$work/hbc"
 git -C "$work/hbc" checkout 13305cfbe5db47eebc5e62aeed14f7adfbb83a5a
-python3 -m venv "$work/env"
-"$work/env/bin/pip" install libWiiPy==0.6.0
-python3 channel/build.py "$work/hbc" "$PYTHON2" "$work/media"
-"$work/env/bin/python" channel/package.py "$work/media/opening.bnr" wii/boot.dol "$work/WiiStore.wad"
-echo "$work/WiiStore.wad"
+python3 channel/build.py "$work/hbc" "$PYTHON2" "$work/media"   # writes opening.bnr
 ```
 
-The build generates original four-tile artwork, animation tracks and a three-note chime. It uses [fail0verflow’s HBC tools](https://github.com/fail0verflow/hbc) (Alameda, png2tpl and mkbns) and [libWiiPy](https://github.com/NinjaCheetah/libWiiPy) as external build dependencies. No Wii backup is used in packaging.
+Package with Python 3.11+ and [libWiiPy](https://github.com/NinjaCheetah/libWiiPy) 0.6.0:
 
-## Test
+```sh
+python3 -m venv env && env/bin/pip install libWiiPy==0.6.0
+cd channel
+../env/bin/python package.py --fetch-certs certs.bin          # once: public certificate chain from the NUS, SHA-1 checked
+../env/bin/python package.py opening.bnr forwarder.dol Wii-Store-Channel.wad --certs certs.bin
+```
 
-Start Dolphin with `-u /path/to/isolated-profile`. In this profile only, use **Tools → Install WAD**, then **Tools → Load Wii System Menu**. Look on the next page if the first page is full. For a direct launch test, start Dolphin with the same profile and `-n 0001000157535451`. Keep your NAND, keys and personal saves private.
+## Test in Dolphin
+
+Use a separate Dolphin user directory (`-u /path/to/profile`) with IOS58 in its NAND and an SD card image that holds `apps/wii-store/boot.dol`. Install the WAD with **Tools → Install WAD** in that profile only, then start it from the Wii Menu, or directly with `-n 0001000157535451`.

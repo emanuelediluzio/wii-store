@@ -10,6 +10,28 @@
 #include <strings.h>
 #include <network.h>
 #include "http.h"
+#include <ogc/mutex.h>
+#ifndef POLLIN
+#define POLLIN 0x0001 /* IOS socket poll: data to read */
+#endif
+
+/* A stalled server must never freeze the Wii: wait at most this long for data. */
+static s32 recv_wait(s32 sock, void *buf, s32 len, int ms)
+{
+    struct pollsd p = {.socket = sock, .events = POLLIN, .revents = 0};
+    s32 ready = net_poll(&p, 1, ms);
+    if (ready <= 0) return -1;
+    return net_recv(sock, buf, len, 0);
+}
+
+/* Requests from the home screen's background thread and from the main thread take turns. */
+static mutex_t http_lock = LWP_MUTEX_NULL;
+static void lock(void)
+{
+    if (http_lock == LWP_MUTEX_NULL) LWP_MutexInit(&http_lock, true);
+    LWP_MutexLock(http_lock);
+}
+static void unlock(void) { LWP_MutexUnlock(http_lock); }
 
 #define DL_CHUNK (32 * 1024)
 #define HDR_BUF  (8 * 1024)
@@ -115,7 +137,7 @@ static u32 query(const char *host, const char *server)
     if (net_send(sock, q, n + 2, 0) == n + 2) {
         int got = 0;
         while (got < (int)sizeof a) {
-            s32 r = net_recv(sock, a + got, sizeof a - got, 0);
+            s32 r = recv_wait(sock, a + got, sizeof a - got, 3000);
             if (r <= 0) break;
             got += r;
             if (got >= 2 && got >= 2 + (a[0] << 8 | a[1])) break;
@@ -197,7 +219,7 @@ static int read_headers(int sock, char *hdr, size_t hdr_sz,
     size_t used = 0;
     char *sep = NULL;
     while (used < hdr_sz - 1) {
-        s32 n = net_recv(sock, hdr + used, (s32)(hdr_sz - 1 - used), 0);
+        s32 n = recv_wait(sock, hdr + used, (s32)(hdr_sz - 1 - used), 15000);
         if (n < 0) return -1;
         if (n == 0) break;
         used += (size_t)n;
@@ -300,7 +322,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
             if (!nb) { free(body); net_close(sock); return -1; }
             body = nb;
         }
-        s32 n = net_recv(sock, body + total, 4096, 0);
+        s32 n = recv_wait(sock, body + total, 4096, 15000);
         if (n < 0) { free(body); net_close(sock); return -1; }
         if (n == 0) break;
         total += (size_t)n;
@@ -315,19 +337,27 @@ static int http_request(const char *method, const char *url, const char *req_bod
     return 0;
 }
 
+static int locked_request(const char *method, const char *url, const char *body, http_response_t *out)
+{
+    lock();
+    int rc = http_request(method, url, body, out);
+    unlock();
+    return rc;
+}
+
 int http_get(const char *url, http_response_t *out)
 {
-    return http_request("GET", url, NULL, out);
+    return locked_request("GET", url, NULL, out);
 }
 
 int http_post(const char *url, const char *body, http_response_t *out)
 {
-    return http_request("POST", url, body ? body : "", out);
+    return locked_request("POST", url, body ? body : "", out);
 }
 
 int http_delete(const char *url, http_response_t *out)
 {
-    return http_request("DELETE", url, NULL, out);
+    return locked_request("DELETE", url, NULL, out);
 }
 
 void http_response_free(http_response_t *r)
@@ -337,8 +367,19 @@ void http_response_free(http_response_t *r)
     r->body_len = 0;
 }
 
+static int download_unlocked(const char *url, const char *dest_path, uint64_t offset,
+                             uint64_t total, http_progress_cb cb, void *user);
 int http_download(const char *url, const char *dest_path, uint64_t offset,
                   uint64_t total, http_progress_cb cb, void *user)
+{
+    lock();
+    int rc = download_unlocked(url, dest_path, offset, total, cb, user);
+    unlock();
+    return rc;
+}
+
+static int download_unlocked(const char *url, const char *dest_path, uint64_t offset,
+                             uint64_t total, http_progress_cb cb, void *user)
 {
     char host[128], path[768];
     uint16_t port = 80;
@@ -406,7 +447,7 @@ int http_download(const char *url, const char *dest_path, uint64_t offset,
     free(hdr);
 
     while (rc == 0 && (content_len < 0 || done < (uint64_t)((status == 206 ? offset : 0) + (uint64_t)content_len))) {
-        s32 n = net_recv(sock, buf, DL_CHUNK, 0);
+        s32 n = recv_wait(sock, buf, DL_CHUNK, 30000);
         if (n < 0) { rc = -1; break; }
         if (n == 0) break;
         if (fwrite(buf, 1, (size_t)n, fp) != (size_t)n) { rc = -1; break; }
