@@ -115,10 +115,19 @@ pub fn sections(cards: &[Card], n: usize) -> Vec<Section> {
             cards: room,
         });
     }
-    out.push(Section {
-        title: "Best sellers",
-        cards: best_sellers(cards, 0, n),
-    });
+    let best = best_sellers(cards, 0, n);
+    if !best.is_empty() {
+        out.push(Section {
+            title: "Best sellers",
+            cards: best,
+        });
+    } else if out.is_empty() && !cards.is_empty() {
+        // The metadata feed can be unavailable while the catalog still works.
+        out.push(Section {
+            title: "Browse games",
+            cards: cards.iter().take(n).cloned().collect(),
+        });
+    }
     out
 }
 
@@ -150,6 +159,13 @@ mod tests {
         }
     }
     #[test]
+    fn shop_is_browsable_without_sales_metadata() {
+        let cards = [card("Wii Store Transfer Test", "", "", 0.)];
+        let rows = wii_rows(&cards);
+        assert_eq!(rows[0].cards[0].title, cards[0].title);
+        assert!(wii_rows(&[]).is_empty());
+    }
+    #[test]
     fn recommends_from_ratings() {
         let cards = vec![
             card("Mario Kart Wii", "Racing", "Nintendo", 37.),
@@ -168,19 +184,40 @@ mod tests {
                 },
             )
         };
-        assert!(for_you(&cards, &[], 5).is_empty(), "no ratings, no suggestions");
-        let picks = for_you(&cards, &[rate("Mario Kart Wii", 5), rate("Ghost Squad", 1)], 5);
+        assert!(
+            for_you(&cards, &[], 5).is_empty(),
+            "no ratings, no suggestions"
+        );
+        let picks = for_you(
+            &cards,
+            &[rate("Mario Kart Wii", 5), rate("Ghost Squad", 1)],
+            5,
+        );
         assert_eq!(picks[0].title, "Excite Truck");
-        assert!(!picks.iter().any(|c| c.title == "Mario Kart Wii"), "already played");
-        assert!(!picks.iter().any(|c| c.genre == "Shooter"), "disliked genre");
+        assert!(
+            !picks.iter().any(|c| c.title == "Mario Kart Wii"),
+            "already played"
+        );
+        assert!(
+            !picks.iter().any(|c| c.genre == "Shooter"),
+            "disliked genre"
+        );
         assert_eq!(best_sellers(&cards, 0, 2)[1].title, "Wii Fit");
         let room = friends(&cards, &[("wii fit".into(), 3)], 5);
         assert_eq!(room[0].title, "Wii Fit");
-        let more = vec![card("Wii Sports + Wii Sports Resort", "Sports", "Nintendo", 3.)];
+        let more = vec![card(
+            "Wii Sports + Wii Sports Resort",
+            "Sports",
+            "Nintendo",
+            3.,
+        )];
         let resort = friends(&more, &[("Wii Sports Resort".into(), 2)], 5);
         assert_eq!(resort[0].title, "Wii Sports + Wii Sports Resort");
         let by: HashMap<String, &Card> = cards.iter().map(|c| (key(&c.title), c)).collect();
-        assert_eq!(find(&by, "Mario Kart Wii [RMCP01]").unwrap().title, "Mario Kart Wii");
+        assert_eq!(
+            find(&by, "Mario Kart Wii [RMCP01]").unwrap().title,
+            "Mario Kart Wii"
+        );
         assert!(find(&by, "Wii").is_none(), "too short to guess");
     }
 }
