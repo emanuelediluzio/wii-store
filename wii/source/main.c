@@ -299,11 +299,13 @@ static int fetch_homebrew(const char *server, const char *query, const char *cat
     return hbjob.rc;
 }
 
+static bool ensure_net(void);
+
 /* Games Shop without config.ini: type the computer's address and pairing code once. */
 static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
 {
     ui_message("Play and copy the games on your computer.\n\n"
-               "Open Wii Store on your Mac or PC on this network.\n"
+               "Turn on Roms Games Shop and start desktop sharing.\n"
                "It shows an address and a six-digit code: type them next.");
     if (ui_wait_button() == BTN_B) return false;
     static char text[40];
@@ -318,16 +320,12 @@ static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
             ui_wait_button();
             continue;
         }
-        static bool net;
-        if (!net) {
-            ui_message("Connecting to the network...");
-            net = http_init() == 0;
-        }
+        if (!ensure_net()) return false;
         char url[96];
         snprintf(url, sizeof url, "http://%u.%u.%u.%u:8090/pair/%s", a, b, c, d, code);
         ui_message("Pairing with %u.%u.%u.%u...", a, b, c, d);
         http_response_t r = {0};
-        int rc = net ? http_get(url, &r) : -1;
+        int rc = http_get(url, &r);
         const char *line = !rc && r.status == 200 && r.body ? strstr(r.body, "server = http://") : NULL;
         if (!line) {
             ui_message("%s", !rc && r.status == 403 ? "Wrong code. Check the code shown on your computer."
@@ -458,7 +456,7 @@ static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 
 /* Games Shop: the disc and your games on the drive. Homebrew games live in Open Shop Channel. */
-static void run_games_shop(const ws_config_t *cfg, ws_storage_t *dev)
+static void run_local_grid(const ws_config_t *cfg, ws_storage_t *dev)
 {
     int sel = 0;
     for (;;) {
@@ -476,6 +474,36 @@ static void run_games_shop(const ws_config_t *cfg, ws_storage_t *dev)
         ws_installed_t cur = mine[k];
         free(mine);
         open_item(cfg, dev, cur);
+    }
+}
+
+/* Keep the disc browser reachable offline. The archive converter runs on
+   the paired computer. Open Shop Channel also works without a computer. */
+static void run_games_shop(ws_config_t *cfg, ws_storage_t *dev)
+{
+    int sel = 0;
+    for (;;) {
+        bool paired = cfg->desktop && cfg->server[0];
+        sel = ui_shop_source(dev, paired, sel);
+        if (sel < 0 || sel == 4) return;
+        if (sel == 2) {
+            run_local_grid(cfg, dev);
+            continue;
+        }
+        if (!ensure_net()) continue;
+        if (sel == 1) {
+            ws_config_t direct = {0};
+            run_homebrew_in(&direct, dev, "games", "");
+            continue;
+        }
+        if (!paired) {
+            if (!pair_computer(cfg, dev)) continue;
+            stats_sync(cfg->server);
+            if (sel == 3) continue;
+        }
+        if (sel == 0) run_online(cfg, dev);
+        else run_games(cfg, dev);
+        storage_refresh_free(dev);
     }
 }
 
@@ -917,8 +945,10 @@ int main(int argc, char **argv)
     }
     if (!online) {
         cfg.server[0] = 0;
-    } else if (cfg.desktop)
+    } else if (cfg.desktop) {
+        net_ready = true;
         stats_sync(cfg.server);
+    }
 
     for (;;) {
         for (int i = 0; i < DEV_COUNT; i++)
@@ -927,13 +957,14 @@ int main(int argc, char **argv)
         if (d < 0)
             break;
         ws_storage_t *dev = &devs[d];
-        if (!online) {
+        if (!online || cfg.desktop) {
             const char *opts[] = {"Games Shop", "My games", "Open Shop Channel", "Friends",
-                                  "Connect a computer", "Storage"};
+                                  cfg.server[0] ? "Shared folders" : "Connect a computer", "Storage"};
             int k;
             bool paired = false;
             static int home_sel = 0;
             for (;;) {
+                opts[4] = cfg.server[0] ? "Shared folders" : "Connect a computer";
                 home_start(&cfg, dev);
                 k = ui_home(dev, opts, 6, &home, &home_sel);
                 home_pause();
@@ -949,11 +980,13 @@ int main(int argc, char **argv)
                 if (k == 11) k = 3;
                 if (k == 3) bg_kick = true;
                 if (k == 4) {
-                    if ((paired = pair_computer(&cfg, dev))) break;
+                    if (cfg.server[0]) run_games(&cfg, dev);
+                    else if ((paired = pair_computer(&cfg, dev))) break;
                     continue;
                 }
                 if (k == 0) {
                     run_games_shop(&cfg, dev);
+                    online = cfg.server[0] != 0;
                     continue;
                 }
                 k--;

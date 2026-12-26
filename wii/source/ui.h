@@ -68,6 +68,7 @@ int ui_games_shop(const ws_installed_t *mine, int nmine, const ws_hb_catalog_t *
                   const int *const rows[2], const int nrow[2], const ws_storage_t *dev,
                   int *row_io, int *col_io);
 /* Games Shop: your disc and drive games as covers. Returns an index, -1 back. */
+int ui_shop_source(const ws_storage_t *, bool, int);
 int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io);
 /* One frame of the animated loading screen; t counts frames. */
 void ui_loading(const char *section, const char *status, int t);

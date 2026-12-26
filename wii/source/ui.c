@@ -1848,8 +1848,8 @@ static bool join_url(const char *text, char *url, int n)
 
 static bool choose_room(const ws_config_t *cfg, const ws_storage_t *dev)
 {
-    const char *opts[4];
-    int acts[4], n = 0;
+    const char *opts[5];
+    int acts[5], n = 0;
     opts[n] = "Friends everywhere (friend code)"; acts[n++] = 4;
     if (cfg->server[0] && cfg->chat_id[0]) { opts[n] = "Room on my computer"; acts[n++] = 0; }
     opts[n] = room_hosting() ? "My room on this Wii" : "Host a room on this Wii"; acts[n++] = 1;
@@ -2051,7 +2051,12 @@ void ui_friends(const ws_config_t *cfg, const ws_storage_t *dev)
                         snprintf(value, sizeof value, "@%s %s", peer, text);
                     else
                         snprintf(value, sizeof value, "%s", text);
-                    op = invite ? "invite" : "say";
+                    /* Older hubs broadcast the invite operation. Use a private message
+                       for direct invites until all deployed hubs support targets. */
+                    if (invite && view == PRIVATE && room_global) {
+                        snprintf(value, sizeof value, "@%s Invite: %.68s", peer, text);
+                        op = "say";
+                    } else op = invite ? "invite" : "say";
                     scroll = 0;
                 }
                 refresh = true;
@@ -2460,6 +2465,15 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
 }
 
 /* Games Shop: the disc and the games on the drive as a grid of box covers. */
+int ui_shop_source(const ws_storage_t *dev, bool paired, int selected)
+{
+    const char *sources[] = {"Roms Games Shop  /  Wii + GameCube",
+                             "Online homebrew games",
+                             "Disc and installed games",
+                             paired ? "Shared folders" : "Connect a computer", "Back"};
+    return menu("Games Shop", dev, sources, 5, selected, false);
+}
+
 int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io)
 {
     const int cols = 5, page = 10;
