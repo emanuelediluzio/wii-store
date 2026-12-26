@@ -1302,7 +1302,7 @@ bool ui_controller(const ws_storage_t *dev, const ws_installed_t *item)
         return false;
     }
     if (modes[k] != PAD_NORMAL && !pads_slot()) {
-        ui_message("The PS4 pad module is not installed.\nSee Controllers in the Wii Store guide.");
+        ui_message("The PS4 pad module is not installed.\nSee PS4 pads in the Wii Store guide.");
         ui_wait_button();
         return false;
     }
