@@ -472,7 +472,7 @@ impl Changes {
             let clash = sections(dol)?.iter().any(|s| start < s.start + s.size as u32 && s.start < end);
             // Below is the system's memory, above the disc's own loader.
             if start < 0x8000_1800 || end > 0x8120_0000 || clash {
-                return Err(other("This mod changes memory in a way that only works from an SD card"));
+                return Err(other("This mod changes the game's memory in a way that a copy cannot hold"));
             }
             let word = |i: usize| u32::from_be_bytes(dol[i..i + 4].try_into().unwrap());
             let slot = (7..18).chain(0..7).find(|i| word(0x90 + i * 4) == 0).ok_or_else(|| other("No room for this mod's code in the game"))?;

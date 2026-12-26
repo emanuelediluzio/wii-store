@@ -8,6 +8,7 @@ Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel o
 - **Home**: *Continue playing* starts your last game in one click; a Friends bar shows who is online, what they play and new messages; **Update available** updates Wii Store from the Wii itself.
 - **Games Shop**: your disc and the games on your drive, plus free homebrew games from Open Shop Channel, installed and started in one place.
 - **My games**: a 3D shelf of box covers, with the disc in the drive first. Rate each game and see how often and how long you played it.
+- **Mods**: press **+ Mods** on a Wii game's page and choose one. The computer app builds a copy of the game with it, saved on SD or USB; the original is never changed. [How it works](#mods).
 - **Open Shop Channel**: every homebrew app, with icons, installed straight to SD or USB.
 - **Friends**: friend codes that work anywhere, a profile page, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
 - **Channel**: an optional Wii Menu channel with its own banner and animation. With it, leaving a Wii game brings you back to Wii Store.
@@ -61,8 +62,8 @@ The desktop screenshots use sample folders and example addresses. Windows, Linux
 | ![Covers of the games on the drive](assets/screenshots/wii-games-shop.jpg) | ![Homebrew apps with icons and categories](assets/screenshots/wii-open-shop.jpg) |
 | **Install homebrew** | **Choose SD or USB** |
 | ![App details with download size and free space](assets/screenshots/wii-open-shop-app.jpg) | ![SD and USB storage selection](assets/screenshots/storage.jpg) |
-| **Connect a computer** | |
-| ![Typing the computer address and code on the Wii keyboard](assets/screenshots/wii-connect.jpg) | |
+| **Connect a computer** | **Add a mod to a game** |
+| ![Typing the computer address and code on the Wii keyboard](assets/screenshots/wii-connect.jpg) | ![Mods for New Super Mario Bros. Wii, with authors and sizes](assets/screenshots/wii-mods.jpg) |
 
 With a computer connected, the Wii also opens its shared folders:
 
@@ -141,6 +142,20 @@ If USB Loader GX or Nintendont is missing when you press **Play**, Wii Store off
 **Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. Choose **Use Wiimmfi for this game** and confirm to update the selected Wii title in GX. Choose **Use GX default server** to revert to the global preference. **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
+
+### Mods
+
+![Mods for a game in the desktop app](assets/screenshots/desktop-mods.jpg)
+
+Every Wii game has a **Mods** button, on the Wii and in the desktop app. Choose a mod, change its options if you like, and add it. The result is a second game in *My games*, started like any other: it works from an SD card or from a USB drive alone.
+
+- **From the Wii**: connect the computer first. If the game is only on the Wii, Wii Store offers to send it to the computer once (turn on *Allow game backups from Wii* there); large games take a long time over Wi-Fi.
+- **From the computer**: plug in the Wii's drive, or choose where to save with **Change…**. No sharing needed.
+- **Your own mods**: **Add a ZIP…** takes any mod made for Riivolution, with its `riivolution` folder.
+
+Each mod needs room for a full second copy of the game. Mods marked by their authors with separate saves keep them apart from the original's. A few mods change the game while it runs in ways a copy cannot hold; Wii Store says so instead of building a broken game. Some discs of other regions may not match a mod.
+
+The list comes from the open [RiftWii mod index](https://github.com/riftwii/mods); every mod belongs to its author, whose page is linked beside it, and is downloaded from where they published it. Discs are read and written with [disc-riider](https://github.com/lepelog/disc-riider) (MIT).
 
 ### Discs in the drive
 

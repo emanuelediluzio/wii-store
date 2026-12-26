@@ -187,3 +187,23 @@ fn library_range_and_versioned_saves() {
     session.games.lock().unwrap().games.clear();
     assert_eq!(request("GET", save, "", &[], 200), b"new\0data");
 }
+
+/// Shares MOD_ROOT with MOD_HOME as the app's folder for MOD_SECONDS, to try the Wii side.
+#[test]
+#[ignore = "a server to try the Wii app against"]
+fn share_for_a_while() {
+    let var = |n: &str| std::env::var(n).unwrap();
+    let home = PathBuf::from(var("MOD_HOME"));
+    let session = Session {
+        inbox: Some(home.join("From Wii")),
+        online: Default::default(),
+        covers: covers::Covers::new(home.join("covers-3d")),
+        games: Mutex::new(library::scan(&[var("MOD_ROOT").into(), mods::folder(&home)])),
+        key: "0123456789abcdef0123456789abcdef".into(),
+        saves: home.join("saves"),
+        event: Mutex::default(),
+    };
+    fs::create_dir_all(home.join("From Wii")).unwrap();
+    let _on = session.start([127, 0, 0, 1].into()).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(var("MOD_SECONDS").parse().unwrap()));
+}

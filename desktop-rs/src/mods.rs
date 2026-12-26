@@ -348,6 +348,13 @@ fn run(home: &Path, mut game: Game, m: &Mod, picked: Option<Vec<usize>>, dest: &
         fs::remove_dir_all(&to)?; // the same mod with the same choices
     }
     fs::rename(stage.keep(), &to)?;
+    // On a drive for the Wii, tell Wii Store whose cover to show.
+    let store = dest.parent().map(|d| d.join("apps/wii-store")).filter(|d| d.is_dir());
+    if let Some(covers) = store.map(|d| d.join("covers")) {
+        if fs::create_dir_all(&covers).is_ok() {
+            let _ = fs::write(covers.join(format!("{id}.base")), &game.id);
+        }
+    }
     let made = crate::library::inspect(&to.join(format!("{id}.wbfs"))).filter(|g| g.state == "ready");
     Ok((options, Some(made.ok_or_else(|| other("The new copy cannot be read"))?)))
 }
@@ -437,4 +444,12 @@ fn read_every_mod() {
         }
     }
     println!("{fine} of {seen} readable");
+}
+
+/// MOD_HOME and MOD_ZIP: adds a ZIP the way the button does.
+#[test]
+#[ignore = "helper to try the app"]
+fn add_zip() {
+    let var = |n: &str| PathBuf::from(std::env::var(n).unwrap());
+    println!("{:?}", import(&var("MOD_HOME"), &var("MOD_ZIP")).unwrap());
 }

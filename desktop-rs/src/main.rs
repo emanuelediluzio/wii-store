@@ -9,6 +9,7 @@ mod home;
 mod incoming;
 mod library;
 mod mods;
+mod mods_page;
 mod pair;
 mod player;
 mod preview;

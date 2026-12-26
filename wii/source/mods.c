@@ -191,7 +191,7 @@ static void add_mod(const ws_config_t *cfg, ws_storage_t *devs, ws_storage_t *de
     char head[128];
     snprintf(head, sizeof head, "%s", name);
     for (;;) {
-        int k = rows("Mods", head, &o, count, sel, option_row, "Change", "Add to the game");
+        int k = rows("Mods", head, &o, count, sel, option_row, "Change", "Add mod");
         if (k == -1) { ws_json_free(job); return; }
         if (k == -2) break;
         sel = k;
@@ -227,9 +227,9 @@ static void add_mod(const ws_config_t *cfg, ws_storage_t *devs, ws_storage_t *de
         note_cover(to, made.id, game->id);
         ui_message("%s is in My games.\nThe original game is unchanged.", name);
     } else
-        ui_message("%s", r == INST_NO_SPACE ? "Not enough space for a second copy of the game."
-                         : r == INST_CANCELLED ? "Cancelled. Choose the mod again to go on."
-                                               : "The transfer stopped. Choose the mod again to go on.");
+        ui_message("%s", r == INST_NO_SPACE ? "Not enough space.\nA mod needs room for a second copy of the game."
+                         : r == INST_CANCELLED ? "Cancelled.\nChoose the mod again to go on."
+                                               : "The transfer stopped.\nChoose the mod again to go on.");
     ui_wait_button();
 }
 

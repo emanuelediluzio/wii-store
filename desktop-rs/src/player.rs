@@ -25,6 +25,9 @@ pub struct Player {
     playing: Option<(OutputStream, Sink)>,
     volume: f32,
     detail: Option<String>,
+    mods: Option<crate::mods_page::Page>,
+    /// A mod made a new game: look again when leaving its page.
+    stale: bool,
     /// "Play with Wii saves" was pressed: main.rs hands the game to Remote Play.
     pub(crate) remote: Option<library::Game>,
 }
@@ -151,6 +154,16 @@ impl Player {
         Ok(())
     }
     pub fn show(&mut self, ui: &mut Ui, home: &Path, roots: &[PathBuf], dest: Option<&PathBuf>) {
+        if let Some(page) = &mut self.mods {
+            if page.show(ui, &mut self.stale) {
+                self.mods = None;
+                if std::mem::take(&mut self.stale) {
+                    self.initialized = false;
+                    self.detail = None;
+                }
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.heading("My games");
             if ui.button("Refresh").clicked() || !self.initialized {
@@ -251,7 +264,12 @@ impl Player {
         let mut selected = None;
         if let Some(id) = self.detail.clone() {
             if let Some(g) = self.games.iter().find(|g| g.id == id).cloned() {
-                self.game_detail(ui, &g);
+                // WIISTORE_MODS=<mod id, or 1 for the list> opens its mods at start (for screenshots).
+                if let Ok(id) = std::env::var("WIISTORE_MODS") {
+                    std::env::remove_var("WIISTORE_MODS");
+                    self.mods = Some(crate::mods_page::Page::open(&g, home, id));
+                }
+                self.game_detail(ui, &g, home);
                 return;
             }
             if self.scan.is_none() {
@@ -341,7 +359,7 @@ impl Player {
             self.start(&g.source.clone(), Some(&g))
         }
     }
-    fn game_detail(&mut self, ui: &mut Ui, g: &library::Game) {
+    fn game_detail(&mut self, ui: &mut Ui, g: &library::Game, home: &Path) {
         if ui.button("‹   Back to My games").clicked() {
             self.detail = None;
             return;
@@ -400,6 +418,9 @@ impl Player {
                         }
                         if ui.add(theme::button("Play with Wii saves", 220., false)).clicked() {
                             self.remote = Some(g.clone());
+                        }
+                        if g.platform == "wii" && g.base.is_empty() && ui.add(theme::button("Mods", 100., false)).clicked() {
+                            self.mods = Some(crate::mods_page::Page::new(g, home));
                         }
                     });
                     ui.colored_label(
