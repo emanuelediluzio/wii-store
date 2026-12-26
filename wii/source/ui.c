@@ -2347,7 +2347,15 @@ static void tile_icon(int i, float x, float y)
 {
     u32 c = i % 2 ? AQUA : BLUE;
     box(x, y, 40, 40, 12, c);
-    if (i == 0) { box(x + 15, y + 8, 10, 10, 4, WHITE); box(x + 17, y + 10, 6, 8, 3, c); box(x + 9, y + 15, 22, 17, 4, WHITE); }
+    if (i == 0) {
+        box(x + 13, y + 6, 14, 14, 7, WHITE);
+        box(x + 16, y + 9, 8, 8, 4, c);
+        box(x + 6, y + 14, 28, 19, 5, WHITE);
+        box(x + 10, y + 22, 9, 3, 1, c);
+        box(x + 13, y + 19, 3, 9, 1, c);
+        box(x + 22, y + 24, 4, 4, 2, c);
+        box(x + 27, y + 19, 4, 4, 2, c);
+    }
     else if (i == 1) { for (int k = 0; k < 3; k++) box(x + 8 + k * 9, y + 9 + (k == 1 ? -2 : 2), 7, 22, 2, WHITE); }
     else if (i == 2) { box(x + 8, y + 12, 24, 18, 4, WHITE); box(x + 13, y + 17, 14, 3, 1, c); box(x + 13, y + 23, 9, 3, 1, c); }
     else if (i == 3) { box(x + 7, y + 9, 12, 12, 6, WHITE); box(x + 21, y + 9, 12, 12, 6, WHITE); box(x + 5, y + 23, 16, 10, 5, WHITE); box(x + 19, y + 23, 16, 10, 5, WHITE); }
@@ -2355,10 +2363,11 @@ static void tile_icon(int i, float x, float y)
     else { box(x + 8, y + 9, 24, 24, 5, WHITE); for (int k = 0; k < 3; k++) box(x + 12, y + 14 + k * 6, 16, 3, 1, c); }
 }
 
-int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_home_t *home, int *sel_io)
+int ui_home(const ws_storage_t *dev, const char **labels, const ws_home_t *home, int *sel_io)
 {
     int sel = *sel_io;
     unsigned start = ticks;
+    const int shop_y = home->last ? 186 : 158;
     for (;;) {
         bool upd = home->update[0] != 0;
         const ws_friends_status_t *fs = home->friends;
@@ -2368,18 +2377,22 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
         if (sel == 8 && !upd) sel = 7;
         ws_button_t b = ui_poll_button();
         int hover = -1;
-        if (hit(42, 70, 556, 104)) hover = 0;
-        for (int i = 0; i < count && i < 6; i++)
-            if (hit(42 + i % 3 * 190, 186 + i / 3 * 76, 176, 66)) hover = 1 + i;
+        if (hit(42, 70, 556, shop_y - 82)) hover = 0;
+        for (int i = 0; i < 2; i++)
+            if (hit(42 + i * 285, shop_y, 271, 258 - shop_y)) hover = 1 + i;
+        for (int i = 0; i < 4; i++)
+            if (hit(42 + i * 142, 270, 130, 62)) hover = 3 + i;
         if (hit(42, 344, upd ? 366 : 556, 62)) hover = 7;
         if (upd && hit(420, 344, 178, 62)) hover = 8;
         if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
         if (hover >= 0) sel = hover;
-        int t = sel - 1;
-        if (b == BTN_DOWN) sel = sel == 0 ? 1 : sel >= 7 ? sel : t < 3 ? sel + 3 : 7;
-        if (b == BTN_UP) sel = sel == 0 ? 0 : sel == 7 ? 4 : sel == 8 ? 6 : t < 3 ? 0 : sel - 3;
-        if (b == BTN_RIGHT) sel = sel == 7 && upd ? 8 : sel >= 1 && sel <= 6 && t % 3 < 2 ? sel + 1 : sel;
-        if (b == BTN_LEFT) sel = sel == 8 ? 7 : sel >= 1 && sel <= 6 && t % 3 ? sel - 1 : sel;
+        /* Welcome, two stores, four utilities, then Friends and optional Update. */
+        static const int up[]   = {0, 0, 0, 1, 1, 2, 2, 4, 6};
+        static const int down[] = {1, 3, 5, 7, 7, 7, 7, 7, 8};
+        if (b == BTN_DOWN) sel = upd && sel == 6 ? 8 : down[sel];
+        if (b == BTN_UP) sel = up[sel];
+        if (b == BTN_RIGHT && (sel == 1 || (sel >= 3 && sel < 6) || (sel == 7 && upd))) sel++;
+        if (b == BTN_LEFT && (sel == 2 || (sel > 3 && sel <= 6) || sel == 8)) sel--;
         *sel_io = sel;
         if (b == BTN_HOME) return -1;
         if (b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(460, 420, 180, 60))) return -2;
@@ -2395,7 +2408,7 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
         float rise = 14 * (1 - ease(ticks - start));
         /* Continue playing */
         const ws_stat_t *last = home->last;
-        panel(42, 70 + rise, 556, 104, 22, sel == 0);
+        panel(42, 70 + rise, 556, shop_y - 82, 22, sel == 0);
         if (last) {
             GXTexObj *tex = box_cover(last->id);
             if (tex) picture(tex, 58, 78 + rise, 63, 88, WHITE);
@@ -2408,27 +2421,30 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
             box(490, 100 + rise, 92, 44, 22, sel == 0 ? AQUA : BLUE);
             center(536, 111 + rise, 19, WHITE, "Play", 80);
         } else {
-            store_logo(60, 84 + rise, 76);
-            label(152, 92 + rise, 23, INK, "Welcome to Wii Store", 420);
-            label(152, 128 + rise, 15, MUTED, "Your last game will wait for you here.", 420);
+            store_logo(60, 80 + rise, 56);
+            label(132, 81 + rise, 22, INK, "Welcome to Wii Store", 430);
+            label(132, 111 + rise, 15, MUTED, "Choose a shop to start downloading.", 430);
         }
-        /* Sections */
-        for (int i = 0; i < count && i < 6; i++) {
-            float x = 42 + i % 3 * 190, y = 186 + i / 3 * 76 + rise;
-            panel(x, y, 176, 66, 18, sel == 1 + i);
-            tile_icon(i, x + 13, y + 13);
-            /* Two lines when the name is long, so it is never cut. */
-            char name[48], *cut = NULL;
-            snprintf(name, sizeof name, "%s", labels[i]);
-            if (text_width(name, 17) > 106)
-                for (char *p = name; *p; p++)
-                    if (*p == ' ') { *p = 0; if (text_width(name, 17) <= 106) cut = p; *p = ' '; }
+        for (int i = 0; i < 2; i++) {
+            float x = 42 + i * 285, y = shop_y + rise, h = 258 - shop_y;
+            panel(x, y, 271, h, 20, sel == i + 1);
+            tile_icon(i ? 2 : 0, x + 13, y + h / 2 - 20);
+            label(x + 64, y + h / 2 - 26, 21, INK, labels[i], 201);
+            label(x + 64, y + h / 2 + 5, 15, BLUE,
+                  i ? "Download homebrew apps" : "Download Wii & GC games", 201);
+        }
+        for (int i = 0; i < 4; i++) {
+            float x = 42 + i * 142, y = 270 + rise;
+            panel(x, y, 130, 62, 16, sel == 3 + i);
+            tile_icon(i ? i + 2 : 1, x + 8, y + 11);
+            const char *name = labels[i + 2];
+            const char *cut = strchr(name, ' ');
             if (cut) {
-                *cut = 0;
-                label(x + 62, y + 12, 17, INK, name, 108);
-                label(x + 62, y + 33, 17, INK, cut + 1, 108);
-            } else
-                label(x + 62, y + 22, 17, INK, name, 108);
+                char first[24];
+                snprintf(first, sizeof first, "%.*s", (int)(cut - name), name);
+                label(x + 54, y + 12, 15, INK, first, 73);
+                label(x + 54, y + 31, 15, INK, cut + 1, 73);
+            } else label(x + 54, y + 21, 15, INK, name, 73);
         }
         /* Friends */
         float fy = 344 + rise;
@@ -2460,78 +2476,6 @@ int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_ho
         badge(43, 439, "A", "Open");
         badge(222, 439, "2", "Profile");
         badge(490, 439, "B", "Storage");
-        present();
-    }
-}
-
-/* Games Shop: the disc and the games on the drive as a grid of box covers. */
-int ui_shop_source(const ws_storage_t *dev, bool paired, int selected)
-{
-    const char *sources[] = {"Roms Games Shop  /  Wii + GameCube",
-                             "Online homebrew games",
-                             "Disc and installed games",
-                             paired ? "Shared folders" : "Connect a computer", "Back"};
-    return menu("Games Shop", dev, sources, 5, selected, false);
-}
-
-int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io)
-{
-    const int cols = 5, page = 10;
-    int sel = clamp(*sel_io, n);
-    covers_open(dev->root);
-    for (;;) {
-        ws_button_t b = ui_poll_button();
-        int top = sel / page * page, hover = -1;
-        for (int i = 0; i < page && top + i < n; i++)
-            if (hit(44 + i % cols * 112, 88 + i / cols * 166, 104, 146)) hover = top + i;
-        if (hover >= 0 && hover != sel) ui_sound(SOUND_FOCUS);
-        if (hover >= 0) sel = hover;
-        *sel_io = sel;
-        if (b == BTN_HOME || b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(0, 420, 140, 60))) return -1;
-        if (b == BTN_A && n && (!pointing() || hover >= 0 || hit(460, 420, 180, 60))) return sel;
-        sel = move_grid(sel, n, b, cols, page);
-
-        background("Games Shop", dev);
-        if (!n) {
-            panel(60, 150, 520, 150, 22, false);
-            center(320, 186, 21, INK, "No games yet", 480);
-            center(320, 224, 16, MUTED, "Insert a disc, or copy your own discs to the drive", 480);
-            center(320, 250, 16, MUTED, "with USB Loader GX. Homebrew games are in Open Shop Channel.", 500);
-        }
-        top = sel / page * page;
-        for (int i = 0; i < page && top + i < n; i++) {
-            const ws_installed_t *it = &mine[top + i];
-            bool on = top + i == sel;
-            float x = 48 + i % cols * 112, y = 92 + i / cols * 166 - (on ? 5 : 0);
-            GXTexObj *tex = it->id[0] ? box_cover(it->id) : NULL;
-            if (on) box(x - 5, y - 5, 106, 144, 12, AQUA);
-            if (tex) picture(tex, x, y, 96, 134, WHITE);
-            else {
-                panel(x, y, 96, 134, 12, on);
-                center(x + 48, y + 56, 13, INK, it->name, 90);
-            }
-            if (disc_item(it)) {
-                box(x + 6, y + 110, 84, 18, 9, BLUE);
-                center(x + 48, y + 111, 12, WHITE, "In drive", 80);
-            }
-            center(x + 48, y + 142, 13, on ? BLUE : INK, it->name, 104);
-        }
-        if (n > page) {
-            char pg[24];
-            snprintf(pg, sizeof pg, "%d / %d", sel / page + 1, (n + page - 1) / page);
-            label(560, 62, 14, MUTED, pg, 70);
-        }
-        if (n) {
-            const ws_installed_t *it = &mine[sel];
-            char info[140];
-            snprintf(info, sizeof info, "%s   /   %s", it->name,
-                     disc_item(it) ? "in the drive" : !strcmp(it->platform, "gamecube") ? "GameCube" : "Wii");
-            label(50, 62, 14, MUTED, info, 490);
-        }
-        foot();
-        badge(22, 439, "B", "Back");
-        if (n > page) badge(200, 439, "+", "Next page");
-        badge(491, 439, "A", "Play");
         present();
     }
 }

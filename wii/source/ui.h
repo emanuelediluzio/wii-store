@@ -67,9 +67,6 @@ void ui_splash(const char *status, int start, int end);
 int ui_games_shop(const ws_installed_t *mine, int nmine, const ws_hb_catalog_t *hb,
                   const int *const rows[2], const int nrow[2], const ws_storage_t *dev,
                   int *row_io, int *col_io);
-/* Games Shop: your disc and drive games as covers. Returns an index, -1 back. */
-int ui_shop_source(const ws_storage_t *, bool, int);
-int ui_games_grid(const ws_installed_t *mine, int n, const ws_storage_t *dev, int *sel_io);
 /* One frame of the animated loading screen; t counts frames. */
 void ui_loading(const char *section, const char *status, int t);
 bool confirm_remove_copy(const ws_installed_t *item);
@@ -104,7 +101,7 @@ typedef struct {
     const ws_friends_status_t *volatile friends;
     volatile char update[24];                     /* newer version available, or "" */
 } ws_home_t;
-/* Home: 0..count-1 a section, 10 continue playing, 11 friends, 12 update, 13 profile,
+/* Home: 0..5 a section, 10 continue playing, 11 friends, 12 update, 13 profile,
    -1 HOME (exit), -2 B (storage). */
-int ui_home(const ws_storage_t *dev, const char **labels, int count, const ws_home_t *home, int *sel_io);
+int ui_home(const ws_storage_t *dev, const char **labels, const ws_home_t *home, int *sel_io);
 #endif

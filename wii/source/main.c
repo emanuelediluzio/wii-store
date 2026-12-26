@@ -455,56 +455,16 @@ static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t 
 static void play_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur);
 
-/* Games Shop: the disc and your games on the drive. Homebrew games live in Open Shop Channel. */
-static void run_local_grid(const ws_config_t *cfg, ws_storage_t *dev)
-{
-    int sel = 0;
-    for (;;) {
-        ws_installed_t *mine;
-        int count;
-        if (!load_library(dev, "Games Shop", &mine, &count)) return;
-        int games = 0;
-        for (int i = 0; i < count; i++)
-            if (strcmp(mine[i].platform, "app")) mine[games++] = mine[i];
-        int k = ui_games_grid(mine, games, dev, &sel);
-        if (k < 0) {
-            free(mine);
-            return;
-        }
-        ws_installed_t cur = mine[k];
-        free(mine);
-        open_item(cfg, dev, cur);
-    }
-}
-
-/* Keep the disc browser reachable offline. The archive converter runs on
-   the paired computer. Open Shop Channel also works without a computer. */
+/* The PC prepares Wii and GameCube archives. Homebrew has its own direct tile. */
 static void run_games_shop(ws_config_t *cfg, ws_storage_t *dev)
 {
-    int sel = 0;
-    for (;;) {
-        bool paired = cfg->desktop && cfg->server[0];
-        sel = ui_shop_source(dev, paired, sel);
-        if (sel < 0 || sel == 4) return;
-        if (sel == 2) {
-            run_local_grid(cfg, dev);
-            continue;
-        }
-        if (!ensure_net()) continue;
-        if (sel == 1) {
-            ws_config_t direct = {0};
-            run_homebrew_in(&direct, dev, "games", "");
-            continue;
-        }
-        if (!paired) {
-            if (!pair_computer(cfg, dev)) continue;
-            stats_sync(cfg->server);
-            if (sel == 3) continue;
-        }
-        if (sel == 0) run_online(cfg, dev);
-        else run_games(cfg, dev);
-        storage_refresh_free(dev);
+    if (!ensure_net()) return;
+    if (!cfg->server[0]) {
+        if (!pair_computer(cfg, dev)) return;
+        stats_sync(cfg->server);
     }
+    run_online(cfg, dev);
+    storage_refresh_free(dev);
 }
 
 static void run_queue(const ws_config_t *cfg, ws_storage_t *dev)
@@ -958,7 +918,7 @@ int main(int argc, char **argv)
             break;
         ws_storage_t *dev = &devs[d];
         if (!online || cfg.desktop) {
-            const char *opts[] = {"Games Shop", "My games", "Open Shop Channel", "Friends",
+            const char *opts[] = {"Roms Games Shop", "Open Shop Channel", "My games", "Friends",
                                   cfg.server[0] ? "Shared folders" : "Connect a computer", "Storage"};
             int k;
             bool paired = false;
@@ -966,7 +926,7 @@ int main(int argc, char **argv)
             for (;;) {
                 opts[4] = cfg.server[0] ? "Shared folders" : "Connect a computer";
                 home_start(&cfg, dev);
-                k = ui_home(dev, opts, 6, &home, &home_sel);
+                k = ui_home(dev, opts, &home, &home_sel);
                 home_pause();
                 if (k == 5) k = -2;
                 if (k < 0) break;
@@ -989,14 +949,16 @@ int main(int argc, char **argv)
                     online = cfg.server[0] != 0;
                     continue;
                 }
-                k--;
-                if (k == 0) {
+                if (k == 2) {
                     run_installed(&cfg, dev);
                     continue;
                 }
                 ensure_net();
-                if (net_ready && k == 1)
-                    run_homebrew(&cfg, dev);
+                if (net_ready && k == 1) {
+                    ws_config_t direct = {0};
+                    run_homebrew(&direct, dev);
+                    storage_refresh_free(dev);
+                }
                 else if (net_ready)
                     ui_friends(&cfg, dev);
                 else {
