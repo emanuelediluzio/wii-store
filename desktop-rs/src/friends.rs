@@ -1,6 +1,5 @@
-// A small, opt-in room hosted by the computer that shares the library. No third-party
-// server is involved: Wiis and computers talk to that host directly over the LAN or
-// Tailscale. Room invitations never grant library access.
+// Local invitations connect directly to a room. Friends everywhere is opt-in
+// and uses a separate identity that never goes to a room host.
 use crate::avatars;
 use crate::theme::{self, AQUA, BLUE, INK, MUTED, PALE, WHITE};
 use eframe::egui::{self, Color32, Ui};
@@ -298,6 +297,11 @@ struct Line {
 pub struct Chat {
     profile: Profile,
     joined: bool,
+    global: bool,
+    global_profile: Profile,
+    my_code: String,
+    add_code: String,
+    playing: HashMap<String, String>,
     remote: String,
     people: Vec<Person>,
     lines: Vec<Line>,
@@ -366,6 +370,10 @@ fn dot(ui: &mut Ui, online: bool) {
 impl Chat {
     pub fn new(home: &Path) -> Self {
         Self {
+            global_profile: fs::read(home.join("friends-online.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default(),
             profile: fs::read(home.join("profile.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
@@ -374,11 +382,17 @@ impl Chat {
         }
     }
     fn parse(&mut self, txt: &str) {
+        self.my_code.clear();
+        self.playing.clear();
         self.people.clear();
         self.lines.clear();
         for line in txt.lines() {
             let v: Vec<_> = line.splitn(6, '|').collect();
             match v.as_slice() {
+                ["C", code] => self.my_code = code.to_string(),
+                ["G", who, title] => {
+                    self.playing.insert(who.to_string(), title.to_string());
+                }
                 ["P", who, on, star, pic, bio] => self.people.push(Person {
                     nick: who.to_string(),
                     online: *on == "1",
@@ -423,13 +437,18 @@ impl Chat {
     }
 
     fn setup(&mut self, ui: &mut Ui, home: &Path, host: Option<std::net::IpAddr>) {
-        ui.label(theme::bold("Your profile", 22.).color(INK));
-        ui.label(
-            egui::RichText::new(
-                "The room lives on the computer that shares the library. Friends on the same network or Tailscale join with your invitation.",
-            )
-            .color(MUTED),
-        );
+        let previous = self.global;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.global, false, "Local room");
+            ui.selectable_value(&mut self.global, true, "Friends everywhere");
+        });
+        if previous != self.global {
+            std::mem::swap(&mut self.profile, &mut self.global_profile);
+            self.status.clear();
+        }
+        ui.colored_label(MUTED,if self.global {
+            "Use a separate online profile. The Wii Store service stores your profile, messages and game activity. Wii connections use plain HTTP."
+        }else{"Host while sharing, or join a friend's room on your network or Tailscale."});
         ui.add_space(12.);
         let p = &mut self.profile;
         ui.horizontal(|ui| {
@@ -441,7 +460,11 @@ impl Chat {
                     egui::TextEdit::singleline(&mut p.nick)
                         .char_limit(16)
                         .desired_width(240.)
-                        .hint_text("2–16 letters, digits, - or _"),
+                        .hint_text(if self.global {
+                            "2–16 letters or digits"
+                        } else {
+                            "2–16 letters, digits, - or _"
+                        }),
                 );
                 ui.add_space(6.);
                 ui.label(egui::RichText::new("About me").color(MUTED));
@@ -471,10 +494,11 @@ impl Chat {
                         }
                     });
             }
-            if ui
-                .add(theme::button("Photo…", 120., false))
-                .on_hover_text("Any PNG or JPEG becomes a 16×16 portrait")
-                .clicked()
+            if !self.global
+                && ui
+                    .add(theme::button("Photo…", 120., false))
+                    .on_hover_text("Any PNG or JPEG becomes a 16×16 portrait")
+                    .clicked()
             {
                 if let Some(f) = rfd::FileDialog::new()
                     .add_filter("Image", &["png", "jpg", "jpeg"])
@@ -496,26 +520,60 @@ impl Chat {
             }
         });
         ui.add_space(14.);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Join a friend's room").color(MUTED));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.remote)
-                    .password(true)
-                    .desired_width(260.)
-                    .hint_text("Leave blank to host while sharing"),
-            );
-        });
+        if !self.global {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Join a friend's room").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.remote)
+                        .password(true)
+                        .desired_width(260.)
+                        .hint_text("Leave blank to host while sharing"),
+                );
+            });
+        }
         ui.add_space(10.);
-        if ui.add(theme::button("Join room", 180., true)).clicked() {
-            if self.remote.is_empty() && host.is_none() {
+        if ui
+            .add(theme::button(
+                if self.global {
+                    "Connect online"
+                } else {
+                    "Join room"
+                },
+                180.,
+                true,
+            ))
+            .clicked()
+        {
+            if self.global
+                && (!(2..=16).contains(&p.nick.len())
+                    || !p.nick.bytes().all(|c| c.is_ascii_alphanumeric())
+                    || p.bio.contains('|'))
+            {
+                self.status =
+                    "Use a nickname with 2–16 letters or digits and no | in your bio.".into();
+            } else if !self.global && self.remote.is_empty() && host.is_none() {
                 self.status = "Start sharing or paste a friend's invitation.".into();
             } else if fs::create_dir_all(home)
-                .and_then(|_| fs::write(home.join("profile.json"), serde_json::to_vec(p)?))
+                .and_then(|_| {
+                    fs::write(
+                        home.join(if self.global {
+                            "friends-online.json"
+                        } else {
+                            "profile.json"
+                        }),
+                        serde_json::to_vec(p)?,
+                    )
+                })
                 .is_err()
             {
                 self.status = "Cannot save your profile.".into();
             } else {
                 self.joined = true;
+                self.parse("");
+                self.seen.clear();
+                self.text.clear();
+                self.add_code.clear();
+                PENDING.lock().unwrap().clear();
                 self.last = None;
                 self.thread.clear();
                 self.status.clear();
@@ -559,7 +617,13 @@ impl Chat {
                     self.rx = None;
                     self.sent = None;
                 }
-                if let Some(ip) = host {
+                if self.global {
+                    if !self.my_code.is_empty()
+                        && ui.button(format!("Copy code  {}", self.my_code)).clicked()
+                    {
+                        ui.ctx().copy_text(self.my_code.clone());
+                    }
+                } else if let Some(ip) = host {
                     if ui
                         .add(theme::button("Copy invitation", 170., false))
                         .on_hover_text("Opens the room only, never your library")
@@ -583,6 +647,40 @@ impl Chat {
             return;
         }
         ui.add_space(10.);
+        if self.global {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.add_code)
+                        .desired_width(180.)
+                        .hint_text("0000-0000-0000")
+                        .char_limit(14),
+                );
+                if ui
+                    .add_enabled(self.rx.is_none(), egui::Button::new("Add friend"))
+                    .clicked()
+                {
+                    let digits = self.add_code.replace(['-', ' '], "");
+                    if digits.len() == 12 && digits.bytes().all(|b| b.is_ascii_digit()) {
+                        action = Some((
+                            "add",
+                            format!("{}-{}-{}", &digits[..4], &digits[4..8], &digits[8..]),
+                        ));
+                    } else {
+                        self.status = "Enter all 12 digits.".into();
+                    }
+                }
+                if !self.thread.is_empty()
+                    && ui
+                        .add_enabled(
+                            self.rx.is_none(),
+                            egui::Button::new(format!("Remove {}", self.thread)),
+                        )
+                        .clicked()
+                {
+                    action = Some(("remove", std::mem::take(&mut self.thread)));
+                }
+            });
+        }
         let height = (ui.available_height() - 70.).max(260.);
         ui.horizontal_top(|ui| {
             // Sidebar: room + friends.
@@ -612,7 +710,7 @@ impl Chat {
                                         (
                                             p.nick.clone(),
                                             p.icon.clone(),
-                                            p.bio.clone(),
+                                            self.playing.get(&p.nick).unwrap_or(&p.bio).clone(),
                                             p.online,
                                             p.favorite,
                                         )
@@ -782,11 +880,22 @@ impl Chat {
                     .last
                     .is_none_or(|t| t.elapsed() > Duration::from_secs(2)))
         {
-            let pending = PENDING.lock().unwrap().pop();
+            let pending = if action.is_none() {
+                PENDING.lock().unwrap().pop()
+            } else {
+                None
+            };
             let (op, mut value) = action
                 .or(pending.map(|t| ("play", t)))
                 .unwrap_or(("poll", String::new()));
-            if !matches!(op, "star" | "poll" | "play") && !self.thread.is_empty() {
+            let private = matches!(op, "invite" | "say") && !self.thread.is_empty();
+            let op = if private && self.global && op == "invite" {
+                value = format!("Invite: {value}");
+                "say"
+            } else {
+                op
+            };
+            if private {
                 value = format!("@{} {value}", self.thread);
             }
             let p = &self.profile;
@@ -806,8 +915,16 @@ impl Chat {
             let (tx, rx) = mpsc::channel();
             self.rx = Some(rx);
             self.last = Some(Instant::now());
+            let global = self.global;
             std::thread::spawn(move || {
-                let _ = tx.send(request(&addr, body));
+                let _ = tx.send(if global {
+                    post(
+                        "https://wiistore-friends.emanuelediluzio0.workers.dev/v1/friends",
+                        body,
+                    )
+                } else {
+                    request(&addr, body)
+                });
             });
         }
     }
@@ -913,7 +1030,13 @@ impl Chat {
                             .size()
                             .x
                     });
-                    let head = if invite { 130. } else if !mine && room { 60. } else { 0. };
+                    let head = if invite {
+                        130.
+                    } else if !mine && room {
+                        60.
+                    } else {
+                        0.
+                    };
                     ui.set_width(natural.max(head).min(max));
                     ui.vertical(|ui| {
                         if !mine && room {
@@ -949,23 +1072,23 @@ fn request(addr: &str, body: String) -> Result<String, String> {
     {
         return Err(invalid.into());
     }
+    post(&format!("http://{ip}:8090/{k}/api/v1/friends"), body)
+}
+fn post(url: &str, body: String) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(4)))
         .build()
         .into();
-    let mut response = agent
-        .post(format!("http://{ip}:8090/{k}/api/v1/friends"))
-        .send(body.as_str())
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(409) => "Nickname taken. Edit your profile and choose another.",
-            ureq::Error::StatusCode(404) => "That friend has left the room.",
-            ureq::Error::StatusCode(429) => "Slow down a little.",
-            ureq::Error::StatusCode(400) => {
-                "Use 2–16 letters, numbers, - or _ for the nickname. Plain English characters only."
-            }
-            _ => "Room unavailable. Check sharing and invitation.",
-        })?;
+    let mut response = agent.post(url).send(body.as_str()).map_err(|e| match e {
+        ureq::Error::StatusCode(409) => "Nickname taken. Edit your profile and choose another.",
+        ureq::Error::StatusCode(404) => "Friend or code not found.",
+        ureq::Error::StatusCode(429) => "Slow down a little.",
+        ureq::Error::StatusCode(400) => {
+            "Use 2–16 letters, numbers, - or _ for the nickname. Plain English characters only."
+        }
+        _ => "Room unavailable. Check sharing and invitation.",
+    })?;
     response
         .body_mut()
         .with_config()
@@ -976,6 +1099,20 @@ fn request(addr: &str, body: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn worker_snapshot_is_scoped_to_the_current_room() {
+        let mut chat = Chat::default();
+        chat.profile.nick = "Mac".into();
+        chat.parse("C|123456789012\nP|Wii|1|1|Star|Ready\nG|Wii|Kart\nM|Wii|Mac|say|Hello\nM|Mac|Wii|invite|Kart");
+        assert_eq!(chat.my_code, "123456789012");
+        assert!(chat.people[0].online && chat.people[0].favorite);
+        assert_eq!(chat.playing["Wii"], "Kart");
+        assert_eq!(chat.unread("Wii"), 2);
+        assert_eq!(chat.unread(""), 0);
+        chat.parse("");
+        assert!(chat.my_code.is_empty() && chat.playing.is_empty());
+        assert!(chat.people.is_empty() && chat.lines.is_empty());
+    }
     #[test]
     fn room_contract() {
         let mut r = Room::default();
@@ -1020,7 +1157,10 @@ mod tests {
         assert_eq!(k, format!("{}{}", "0".repeat(28), "4821"));
         assert_eq!(parse_invitation("10.0.0.2 00004821").unwrap().1, k);
         let full = Uuid::new_v4().simple().to_string();
-        assert_eq!(parse_invitation(&format!("10.0.0.2:{full}")).unwrap().1, full);
+        assert_eq!(
+            parse_invitation(&format!("10.0.0.2:{full}")).unwrap().1,
+            full
+        );
         assert!(parse_invitation("10.0.0.2:abc").is_none());
         assert_eq!(key().len(), 32);
         assert_eq!(code().len(), 8);

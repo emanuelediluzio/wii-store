@@ -198,12 +198,34 @@ fn share_for_a_while() {
         inbox: Some(home.join("From Wii")),
         online: Default::default(),
         covers: covers::Covers::new(home.join("covers-3d")),
-        games: Mutex::new(library::scan(&[var("MOD_ROOT").into(), mods::folder(&home)])),
+        games: Mutex::new(library::scan(&[
+            var("MOD_ROOT").into(),
+            mods::folder(&home),
+        ])),
         key: "0123456789abcdef0123456789abcdef".into(),
         saves: home.join("saves"),
         event: Mutex::default(),
     };
     fs::create_dir_all(home.join("From Wii")).unwrap();
     let _on = session.start([127, 0, 0, 1].into()).unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(var("MOD_SECONDS").parse().unwrap()));
+    std::thread::sleep(std::time::Duration::from_secs(
+        var("MOD_SECONDS").parse().unwrap(),
+    ));
+}
+
+/// Optional local server for the Dolphin shop smoke test. Never binds to a LAN.
+#[test]
+#[ignore = "requires WIISTORE_DOLPHIN_HOME and the emulator"]
+fn dolphin_shop() {
+    let dir = PathBuf::from(std::env::var_os("WIISTORE_DOLPHIN_HOME").unwrap());
+    let mut app = App::new(dir.clone());
+    app.ip = [127, 0, 0, 1].into();
+    app.online = true;
+    app.start().unwrap();
+    for _ in 0..1200 {
+        if dir.join("stop").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }

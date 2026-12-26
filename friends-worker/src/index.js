@@ -154,12 +154,13 @@ export class Hub {
       if (other) this.sql.exec("UPDATE friends SET fav = 1 - fav WHERE a = ? AND b = ?", id, other.id);
     } else if (op === "say" || op === "invite" || op === "play") {
       if (!value) return new Response("", { status: 400 });
-      const m = op === "say" && value.match(/^@([A-Za-z0-9]{2,16})\s+(.+)$/);
+      const m = op !== "play" && value.match(/^@([A-Za-z0-9]{2,16})\s+(.+)$/);
+      if (value.startsWith("@") && !m) return new Response("", { status: 400 });
       if (m) {
         const other = this.one(
           "SELECT p.id FROM people p JOIN friends f ON f.b = p.id WHERE f.a = ? AND p.nick = ?", id, m[1]);
         if (!other) return new Response("", { status: 404 });
-        post(other.id, "say", m[2]);
+        post(other.id, op, m[2]);
       } else {
         post("*", op, value);
       }
