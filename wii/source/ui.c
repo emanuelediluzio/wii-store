@@ -841,7 +841,7 @@ static void flow_place(float f, float *x, float *z, float *yaw)
     if (a < 1) {
         *x = 320 + f * 160;
         *z = 80 - 120 * a;
-        *yaw = -f * 68 + (1 - a) * 20; /* the middle box shows its spine too */
+        *yaw = -f * 68 + (1 - a) * 34; /* the middle box shows its spine too */
     } else {
         *x = 320 + k * (160 + (a - 1) * 56);
         *z = -40;
