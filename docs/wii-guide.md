@@ -1,6 +1,6 @@
 # Wii Store on the Wii: user guide
 
-This guide is for people who run Wii Store from the Homebrew Channel. You do not need a computer for anything here except the optional [Connect a computer](#connect-a-computer) section.
+This guide is for people who run Wii Store from the Homebrew Channel. Direct homebrew downloads work on the Wii alone. For the Wii and GameCube catalog or shared folders, [connect a computer](#connect-a-computer).
 
 ## What you need
 
@@ -57,9 +57,10 @@ Big keys in the QWERTY layout, digits on top, a wide space bar. **Shift** gives 
 
 ### Games Shop
 
-- **Your games**: the disc in the drive and the games on your drive, with box covers. Select one to rate it, see how long you have played it and start it.
-- **New homebrew games** and **Worth a try**: free games from [Open Shop Channel](https://oscwii.org/), such as SuperTux, Cave Story, VVVVVV, Neverball and OpenTTD. Press **A** to see the details, **A** again to install, then choose **Play now**.
-- **+** opens every homebrew game A–Z, **1** searches.
+- **Roms Games Shop** opens the Wii and GameCube catalog. On the computer, enable **Roms Games Shop** under **Shared folders** and start sharing. Pair when prompted. Press **2** for filters, select a console and press **+** to apply. Keep the computer running while it prepares the download for your selected drive. Only install titles you have permission to use.
+- **Online homebrew games** installs games directly from [Open Shop Channel](https://oscwii.org/). Select a game with **A**, confirm installation, then open **My games** to play.
+- **Disc and installed games** opens your local collection.
+- **Shared folders** lets you browse the folders selected on the paired computer.
 
 ### My games
 
@@ -88,6 +89,7 @@ Choose how to meet your friends:
   - Your **friend code** is shown at the top.
   - Press **−** and type a friend's code to add them; you both see each other from then on.
   - Nicknames are unique: if yours is taken, Wii Store asks for another one.
+- **Room on my computer** connects to the paired desktop app. Choose **Local room** there. For Internet chat, choose **Friends everywhere** on both devices and exchange friend codes.
 - **Host a room on this Wii**: a room for consoles on the same Wi-Fi. Friends join with the address and the 8-digit code shown on screen.
 - **Join a friend's room**: type their address and room code, for example `192.168.1.20 48213377`.
 

@@ -6,7 +6,7 @@
 Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel on the Wii Menu:
 
 - **Home**: *Continue playing* starts your last game in one click; a Friends bar shows who is online, what they play and new messages; **Update available** updates Wii Store from the Wii itself.
-- **Games Shop**: your disc and the games on your drive, plus free homebrew games from Open Shop Channel, installed and started in one place.
+- **Games Shop**: browse the Wii and GameCube catalog through a paired computer, install homebrew directly from Open Shop Channel, or open the disc and games on your drive.
 - **My games**: a 3D shelf of box covers, with the disc in the drive first. Rate each game and see how often and how long you played it.
 - **Mods**: press **+ Mods** on a Wii game's page and choose one. The computer app builds a copy of the game with it, saved on SD or USB; the original is never changed. [How it works](#mods).
 - **Open Shop Channel**: every homebrew app, with icons, installed straight to SD or USB.
@@ -105,7 +105,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 On your computer, open **Roms Games Shop**, switch between **Wii** and **GameCube** and select **Download folder…**. The first shared folder is the default. Choose a cover to review the game and start a download. Restart sharing to index new files. Selecting a separate download folder does not share it with your Wii.
 
-To browse from the Wii, open **Shared folders** and choose **Turn on** beside **Roms Games Shop** before starting sharing. Choose a drive and open **Roms Games Shop** on the home screen. You can leave the shared folder list empty. Only download titles you have permission to use.
+To browse from the Wii, open **Shared folders** and choose **Turn on** beside **Roms Games Shop** before starting sharing. Choose a drive and open **Games Shop → Roms Games Shop** on the Wii. Pair the computer when prompted. Keep it running to fetch and prepare the game. The Wii writes the result to the selected drive. For direct downloads without a computer, select **Games Shop → Online homebrew games**. You can leave the shared folder list empty. Only download titles you have permission to use.
 
 | Action | Wii Remote |
 | --- | --- |
@@ -188,7 +188,13 @@ Open a game in **My games** and choose **Play with Wii saves**, or pick it in th
 
 ## Friends and chat
 
-The computer that shares the library also hosts a small Friends room. Everyone talks to that computer directly over your network or Tailscale; no outside chat server is involved. There is a shared **Room** and a **private chat** with each friend, visible only to the two of you. On the desktop open **Friends**, choose a nickname (unique in the room), a short bio and one of six pixel avatars or a photo, then **Copy room invitation** and send it to friends; the invitation only opens the room and never grants access to the library. On the Wii press **1** on the home screen to open Friends: **1** switches between the Room and the friends list, **A** on a friend opens your private chat, **A** in a chat writes with the Wii keyboard, **+** sends a game invitation such as `MARIO KART 1234-5678-9000` (or toggles a favorite in the list), **2** edits your nickname, bio and picture. Members, online state, favorites and the last 40 messages are shared between Wii and desktop. Voice messages are not supported. To share a friend code during a game, press HOME, return to Wii Store, post the code and go back to the game.
+**Friends everywhere** works across desktop and Wii. Choose it on both devices, create separate profiles with different nicknames, then exchange the 12-digit code. Use **Add friend** on desktop or **−** on Wii. Open a friend before sending an invitation to keep it out of the group. The service stores your profile, messages and game activity. Wii connections use plain HTTP. Keep sensitive information out of chat.
+
+An invitation shares text, such as a game name and its in-game friend code. To play together, both players need compatible copies and the same online service configured in their respective games. The Wii's USB Loader GX setting does not configure Dolphin. Wii Store does not join a match automatically.
+
+**Local room**
+
+The computer that shares the library also hosts a small Friends room. Everyone talks to that computer directly over your network or Tailscale; no outside chat server is involved. There is a shared **Room** and a **private chat** with each friend, visible only to the two of you. On the desktop open **Friends**, choose a nickname (unique in the room), a short bio and one of six pixel avatars or a photo, then **Copy room invitation** and send it to friends; the invitation only opens the room and never grants access to the library. On the paired Wii choose **Friends → Room on my computer**. **1** switches between the Room and the friends list, **A** on a friend opens your private chat, **A** in a chat writes with the Wii keyboard, **+** sends a game invitation such as `MARIO KART 1234-5678-9000` (or toggles a favorite in the list), **2** edits your nickname, bio and picture. Members, online state, favorites and the last 40 messages are shared between Wii and desktop. Voice messages are not supported. To share a friend code during a game, press HOME, return to Wii Store, post the code and go back to the game.
 
 | Desktop | Wii (Dolphin) |
 | --- | --- |

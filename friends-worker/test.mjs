@@ -27,6 +27,8 @@ await send("Wii","invite","@Mac TEST 123");
 await send("Wii","invite","@Mac",400);
 await send("Wii","say","@Mac Private");
 assert.match(await send("Mac","status"),/S\|1\|3\|1/);
+await send("Mac","play","Example");
+assert.match(await send("Mac","status"),/S\|1\|3\|1/);
 assert.match(await send("Mac"),/M\|Wii\|Mac\|invite\|TEST 123/);
 const third = await send("Other");
 assert.match(third,/Hello everyone/);

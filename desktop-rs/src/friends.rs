@@ -861,7 +861,7 @@ impl Chat {
             ui.colored_label(MUTED, &self.status);
         }
         ui.ctx().request_repaint_after(Duration::from_millis(200));
-        self.send_if_due(host, action, 2);
+        self.send_if_due(host, action, false);
     }
 
     fn receive(&mut self) {
@@ -869,7 +869,14 @@ impl Chat {
             self.rx = None;
             match result {
                 Ok(txt) => {
-                    self.parse(&txt);
+                    // A status response carries a count, not a new conversation.
+                    if !txt
+                        .lines()
+                        .nth(1)
+                        .is_some_and(|line| line.starts_with("S|"))
+                    {
+                        self.parse(&txt);
+                    }
                     self.status.clear();
                     if self.sent.as_ref() == Some(&self.text) {
                         self.text.clear();
@@ -887,7 +894,7 @@ impl Chat {
             return;
         }
         self.receive();
-        self.send_if_due(host, None, 12);
+        self.send_if_due(host, None, true);
         ctx.request_repaint_after(Duration::from_secs(2));
     }
 
@@ -895,8 +902,9 @@ impl Chat {
         &mut self,
         host: Option<std::net::IpAddr>,
         action: Option<(&str, String)>,
-        interval: u64,
+        background: bool,
     ) {
+        let interval = if background { 12 } else { 2 };
         if self.rx.is_none()
             && (action.is_some()
                 || !PENDING.lock().unwrap().is_empty()
@@ -909,9 +917,14 @@ impl Chat {
             } else {
                 None
             };
-            let (op, mut value) = action
-                .or(pending.map(|t| ("play", t)))
-                .unwrap_or(("poll", String::new()));
+            let (op, mut value) = action.or(pending.map(|t| ("play", t))).unwrap_or((
+                if background && self.global {
+                    "status"
+                } else {
+                    "poll"
+                },
+                String::new(),
+            ));
             let private = matches!(op, "invite" | "say") && !self.thread.is_empty();
             let op = if private && self.global && op == "invite" {
                 value = format!("Invite: {value}");

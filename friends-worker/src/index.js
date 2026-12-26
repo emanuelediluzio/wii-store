@@ -193,7 +193,7 @@ export class Hub {
       return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/plain" } });
     }
     const top = this.one("SELECT MAX(n) AS n FROM messages").n || 0;
-    this.sql.exec("UPDATE people SET read_n = ? WHERE id = ?", top, id);
+    if (op !== "play") this.sql.exec("UPDATE people SET read_n = ? WHERE id = ?", top, id);
 
     // Reply: my code, my friends, and the messages I can see (mine, my friends' group lines, DMs to me).
     const lines = ["C|" + me.code];
