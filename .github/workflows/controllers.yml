@@ -45,3 +45,35 @@ jobs:
           mkdir ../out && cp *.dol ../out/boot.dol
       - uses: actions/upload-artifact@v4
         with: {name: ds4pair, path: out/, if-no-files-found: error}
+  nintendont:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build Nintendont with the compilers its README asks for
+        shell: bash
+        run: |
+          set -eo pipefail
+          B=https://wii.leseratte10.de/devkitPro
+          mkdir dl && cd dl
+          for f in "devkitARM/r53%20%282019-06%29/devkitARM-r53-1-linux.pkg.tar.xz" \
+                   "devkitARM/devkitarm-rules/devkitarm-crtls-1.0.0-1-any.pkg.tar.xz" \
+                   "devkitPPC/r35/devkitPPC-r35-1-linux.pkg.tar.xz" \
+                   "devkitPPC/devkitppc-rules/devkitppc-rules-1.0.0-1-any.pkg.tar.xz" \
+                   "libogc/libogc_1.8.23%20%282019-10-02%29/libogc-1.8.23-1-any.pkg.tar.xz" \
+                   "other-stuff/gamecube-tools/gamecube-tools-1.0.2-1-linux.pkg.tar.xz" \
+                   "other-stuff/general-tools/general-tools-1.0.3-1-linux.pkg.tar.xz"; do
+            curl -sSfLO --retry 3 "$B/$f"
+          done
+          sha256sum *
+          mkdir root && for f in *.pkg.tar.xz; do tar -C root -xf $f; done
+          sudo rm -rf /opt/devkitpro && sudo mv root/opt/devkitpro /opt/devkitpro
+          cd .. && ls /opt/devkitpro /opt/devkitpro/devkitARM /opt/devkitpro/devkitPPC
+          export DEVKITPRO=/opt/devkitpro DEVKITARM=/opt/devkitpro/devkitARM DEVKITPPC=/opt/devkitpro/devkitPPC
+          export PATH=$DEVKITARM/bin:$DEVKITPPC/bin:$DEVKITPRO/tools/bin:$PATH
+          git clone -q https://github.com/itskobold/Nintendont
+          cd Nintendont
+          git checkout -q e8068cea780bb83de1054d441b830fa9364e28eb
+          make forced
+          mkdir ../out && cp loader/loader.dol ../out/boot.dol && cp nintendont/meta.xml nintendont/icon.png ../out/ && cp -R controllerconfigs ../out/
+          sha256sum ../out/boot.dol
+      - uses: actions/upload-artifact@v4
+        with: {name: Nintendont, path: out/, if-no-files-found: error}
