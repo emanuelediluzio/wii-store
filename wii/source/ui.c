@@ -918,7 +918,7 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
                 scene_disc(x, 214, z - 4, yaw, out, t * 3, w * .44f);
             }
             scene_box(it->id[0] ? box_cover(it->id) : NULL, it->id[0] ? box_spine(it->id) : NULL, x, 214, z, yaw, w, h, gc ? 14 : 20,
-                      gc ? 0x2b2d33ff : app ? 0x9fb6cbff : 0xf4f6f8ff,
+                      gc ? 0x2b2d33ff : app ? 0x9fb6cbff : it->id[0] ? box_case(it->id, 0xf4f6f8ff) : 0xf4f6f8ff,
                       app ? 0xdbe9f5ff : gc ? 0x6b5fb0ff : 0x3a8fdcff, light);
         }
         scene_end();

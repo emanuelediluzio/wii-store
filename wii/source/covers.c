@@ -311,6 +311,21 @@ GXTexObj *box_spine(const char *id)
     return NULL;
 }
 
+u32 box_case(const char *id, u32 usual)
+{
+    if (!box_spine(id)) return usual;
+    for (int i = 0; i < SLOTS; i++) {
+        if (strcmp(slot[i].id, id)) continue;
+        /* A red spine nearly everywhere means a red case. */
+        const u16 *p = pixels[i] + FRONT;
+        int red = 0, n = SPINE_W * COVER_H;
+        for (int k = 0; k < n; k += 16)
+            red += (p[k] >> 10 & 31) > 18 && (p[k] >> 5 & 31) < 8 && (p[k] & 31) < 8;
+        return red * 16 > n * 3 / 5 ? 0xd8101cff : usual;
+    }
+    return usual;
+}
+
 GXTexObj *app_icon(const char *slug)
 {
     if (!slug || !*slug || strlen(slug) > 60 || strchr(slug, '/') || worker == LWP_THREAD_NULL) return NULL;
