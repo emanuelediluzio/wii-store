@@ -1250,17 +1250,18 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     if (act == 7) {
         if (strcmp(item->platform, "wii"))
             return 7;
-        const char *opts[] = {"Play with GX profile", "Use Wiimmfi for this game",
-                              "Use GX default server", "Open USB Loader GX", "Back"};
+        const char *opts[] = {"Play", "Choose online server", "Open USB Loader GX", "Back"};
         char title[100];
         gx_profile(item->id, title, sizeof title);
-        int selected = menu(title, NULL, opts, 5, 0, false);
-        if (selected == 1 || selected == 2) {
-            const char *confirm[] = {"Cancel", "Save this game's GX profile"};
-            if (menu(selected == 1 ? "Use Wiimmfi for this game?" : "Use the global GX setting?",
-                     NULL, confirm, 2, 0, false) != 1)
-                return 0;
-            if (!gx_set_server(item->id, selected == 1 ? 2 : -1)) {
+        int selected = menu(title, NULL, opts, 4, 0, false);
+        if (selected == 1) {
+            /* USB Loader GX changes the server inside the game as it starts: the Wii's own
+               network settings stay as they are. Only "Console DNS" relies on them. */
+            const char *servers[] = {"Wiimmfi", "AltWFC", "Console DNS (no SSL)", "Off", "Same as USB Loader GX", "Back"};
+            const int mode[] = {2, 3, 1, 0, -1};
+            int k = menu("Online server for this game", NULL, servers, 6, 0, false);
+            if (k < 0 || k > 4) return 0;
+            if (!gx_set_server(item->id, mode[k])) {
                 ui_message("Could not save GX settings.\nCheck your GX installation and SD/USB.");
                 ui_wait_button();
                 return 0;
@@ -1269,7 +1270,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
             const char *next[] = {"Play now", "Back"};
             return menu(title, NULL, next, 2, 0, false) == 0 ? 6 : 0;
         }
-        return selected == 0 ? 6 : selected == 3 ? 7 : 0;
+        return selected == 0 ? 6 : selected == 2 ? 7 : 0;
     }
     if (act == 1)
         artwork_reset(item->id);

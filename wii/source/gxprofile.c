@@ -110,7 +110,7 @@ static bool write_profile(const char *id, int mode, FILE *src, FILE *out)
 
 bool gx_set_server(const char *id, int mode)
 {
-    if (strlen(id) != 6 || (mode != 2 && mode != -1))
+    if (strlen(id) != 6 || mode < -1 || mode > 3) /* a custom address is set in GX itself */
         return false;
     for (int i = 0; i < 6; i++)
         if (!isalnum((unsigned char)id[i]))
