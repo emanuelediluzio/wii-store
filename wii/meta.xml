@@ -2,7 +2,7 @@
 <app version="1">
   <name>wii-store</name>
   <coder>emanuelediluzio</coder>
-  <version>0.7.0</version>
+  <version>0.7.1</version>
   <release_date>20261224000000</release_date>
   <short_description>Install games and manage saves over Wi-Fi</short_description>
   <long_description>Browse your computer’s library, install games to USB or SD, and back up exported saves to your computer.</long_description>
