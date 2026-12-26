@@ -85,7 +85,8 @@ static void mod_row(const void *data, int i, char *top, char *side, char *under,
     double mb = ws_json_u64(m, "size", 0) / 1e6;
     snprintf(top, len, "%s", ws_json_str(m, "name", ""));
     if (mb > 0) snprintf(side, 40, mb < 10 ? "%.1f MB" : "%.0f MB", mb);
-    snprintf(under, 160, "%s  /  %s", ws_json_str(m, "author", ""), ws_json_str(m, "about", ""));
+    const char *about = ws_json_str(m, "about", "");
+    snprintf(under, 160, "%s%s%s", ws_json_str(m, "author", ""), *about ? "  /  " : "", about);
 }
 
 typedef struct {

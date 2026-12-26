@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <network.h>
 #include "http.h"
+#include "dbg.h"
 #include <ogc/mutex.h>
 #ifndef POLLIN
 #define POLLIN 0x0001 /* IOS socket poll: data to read */
@@ -18,12 +19,20 @@
 /* A stalled server must never freeze the Wii: wait at most this long for data. */
 static s32 recv_wait_go(s32 sock, void *buf, s32 len, int ms, volatile bool *go)
 {
-    struct pollsd p = {.socket = sock, .events = POLLIN, .revents = 0};
-    s32 ready = 0;
-    if (!go) ready = net_poll(&p, 1, ms);
-    for (int left = ms; go && *go && !ready && left > 0; left -= 200) ready = net_poll(&p, 1, 200);
-    if (ready <= 0) return -1;
-    return net_recv(sock, buf, len, 0);
+    /* Now and then IOS answers "try again" or a poll error although data is on its way: only
+       the clock decides that the server is gone. */
+    for (u64 start = gettime(); ticks_to_millisecs(diff_ticks(start, gettime())) < (u32)ms;) {
+        struct pollsd p = {.socket = sock, .events = POLLIN, .revents = 0};
+        s32 ready = net_poll(&p, 1, 200);
+        if (go && !*go) return -1;
+        if (ready == 0) continue;
+        s32 n = ready < 0 ? ready : net_recv(sock, buf, len, 0);
+        if (n >= 0) return n;
+        dbg("recv: poll %d events %x result %d", ready, p.revents, n);
+        if (n != -EAGAIN && n != -EINTR && n != -EINPROGRESS && ready > 0) return n;
+        usleep(5000);
+    }
+    return -1;
 }
 
 static s32 recv_wait(s32 sock, void *buf, s32 len, int ms) { return recv_wait_go(sock, buf, len, ms, NULL); }
@@ -300,6 +309,7 @@ static int http_request_go(const char *method, const char *url, const char *req_
     if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len,
                      &out->status, &content_len, go) != 0) {
         http_error = 4;
+        dbg("headers failed: %s", url);
         free(hdr);
         net_close(sock);
         return -1;
