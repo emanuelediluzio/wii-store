@@ -361,82 +361,27 @@ void ui_loading(const char *section, const char *status, int t)
     present();
 }
 
-int ui_select_mode(const ws_storage_t *dev, bool desktop)
+static void home_sound(const ws_storage_t *dev)
 {
-    if (desktop) {
-        const char *labels[] = {"Roms Games Shop", "Shared folders", "Open Shop Channel",
-                                "My games"};
-        const int modes[] = {4, 0, 2, 3};
-        int sel = 0;
-        for (;;) {
-            ws_button_t b = ui_poll_button();
-            int hover = hit(47, 83, 546, 119) ? 0 : -1;
-            for (int i = 1; i < 4; i++)
-                if (hit(47, 151 + i * 62, 546, 55))
-                    hover = i;
-            if (hover >= 0 && hover != sel)
-                ui_sound(SOUND_FOCUS);
-            if (hover >= 0)
-                sel = hover;
-            if (b == BTN_UP)
-                sel = (sel + 3) % 4;
-            if (b == BTN_DOWN)
-                sel = (sel + 1) % 4;
-            if (b == BTN_HOME)
-                return -1;
-            if (b == BTN_B || (b == BTN_A && hit(450, 421, 180, 59)))
-                return -2;
-            if (b == BTN_A && (!pointing() || hover >= 0))
-                return modes[sel];
-            if (b == BTN_1 || (b == BTN_A && hit(134,421,152,59)))
-                return 6;
-            if (b == BTN_2 || (b == BTN_A && hit(286,421,164,59))) {
-                const char *choices[]={"Wii Store theme","Play menu.wav from drive","Music on / off","Effects on / off","Back"};
-                int choice=menu("Music and sound",dev,choices,5,0,false);
-                if (choice==0) music_file(NULL);
-                if (choice==1) {
-                    char path[96];
-                    snprintf(path,sizeof path,"%sapps/wii-store/menu.wav",dev->root);
-                    if (!music_file(path)) {
-                        ui_message("Use menu.wav (mono PCM, 16 kHz, 16 bit).\nMaximum 2 MiB.");
-                        ui_wait_button();
-                    }
-                }
-                if (choice==2) music_toggle();
-                if (choice==3) music_effects();
-            }
-            background("Home", dev);
-            panel(47, 83, 546, 119, 24, sel == 0);
-            box(52, 88, 536, 109, 20, sel == 0 ? BLUE : 0x317bbaff);
-            box(109, 107, 38, 38, 18, WHITE);
-            box(115, 113, 26, 26, 13, BLUE);
-            box(90, 124, 76, 54, 10, WHITE);
-            box(102, 148, 21, 6, 2, BLUE);
-            box(110, 140, 6, 22, 2, BLUE);
-            box(135, 151, 9, 9, 4, AQUA);
-            box(146, 141, 9, 9, 4, BLUE);
-            label(191, 107, 33, WHITE, labels[0], 380);
-            label(193, 153, 18, WHITE, "Download Wii and GameCube games", 372);
-            for (int i = 1; i < 4; i++) {
-                int y = 151 + i * 62;
-                panel(47, y, 546, 55, 18, i == sel);
-                if (i == 1)
-                    folder_icon(81, y + 12, .51f);
-                else {
-                    box(82, y + 11, 38, 33, 9, i == 2 ? AQUA : BLUE);
-                    center(101, y + 14, 21, WHITE, i == 2 ? "H" : "+", 36);
-                }
-                label(153, y + 15, 21, INK, labels[i], 390);
-                center(553, y + 15, 21, BLUE, ">", 30);
-            }
-            foot();
-            badge(46, 439, "A", "Open");
-            badge(151,439,"1","Friends");
-            badge(304,439,"2",music_enabled()?"Music":"Muted");
-            badge(476, 439, "B", "Storage");
-            present();
+    const char *choices[] = {"Wii Store theme", "Play menu.wav from drive", "Music on / off",
+                             "Effects on / off", "Back"};
+    int choice = menu("Music and sound", dev, choices, 5, 0, false);
+    if (choice == 0) music_file(NULL);
+    if (choice == 1) {
+        char path[96];
+        snprintf(path, sizeof path, "%sapps/wii-store/menu.wav", dev->root);
+        if (!music_file(path)) {
+            ui_message("Use menu.wav (mono PCM, 16 kHz, 16 bit).\nMaximum 2 MiB.");
+            ui_wait_button();
         }
     }
+    if (choice == 2) music_toggle();
+    if (choice == 3) music_effects();
+}
+
+/* Legacy queue server only. Desktop and standalone users share ui_home. */
+int ui_select_mode(const ws_storage_t *dev)
+{
     const char *modes[] = {"Game library", "Remote queue", "Homebrew apps", "My games", "Friends"};
     int k = menu("Choose a section", dev, modes, 5, 0, false);
     return k == 4 ? 6 : k;
@@ -787,7 +732,7 @@ static int list(const char *server, const ws_hb_catalog_t *hb, const ws_installe
             return sel;
         sel = move_grid(sel, count, b, 1, 6);
         top = sel / 6 * 6;
-        background(hb ? (*filter ? filter : "Homebrew") : "My games", dev);
+        background(hb ? (*filter ? filter : "Open Shop Channel") : "My games", dev);
         if (hb) {
             char info[112];
             snprintf(info, sizeof info, "%d apps   /   Left and Right: category", count);
@@ -999,111 +944,6 @@ bool ui_hb_detail(const ws_homebrew_t *hb, const ws_storage_t *dev, const char *
         foot();
         badge(35, 439, "B", "Back");
         badge(471, 439, "A", "Install");
-        present();
-    }
-}
-
-/* Games Shop: your games (disc and drive) with covers, then two rows of homebrew games. */
-int ui_games_shop(const ws_installed_t *mine, int nmine, const ws_hb_catalog_t *hb,
-                  const int *const rows[2], const int nrow[2], const ws_storage_t *dev,
-                  int *row_io, int *col_io)
-{
-    static const char *titles[3] = {"Your games", "New homebrew games", "Worth a try"};
-    const int per[3] = {7, 4, 4};
-    int count[3] = {nmine, nrow[0], nrow[1]};
-    int r = *row_io, c = *col_io;
-    if (r < 0 || r > 2) r = 0;
-    covers_open(dev->root);
-    for (;;) {
-        if (!count[r]) for (int k = 0; k < 3; k++) if (count[k]) { r = k; break; }
-        c = count[r] ? clamp(c, count[r]) : 0;
-        ws_button_t b = ui_poll_button();
-        int hr = -1, hc = -1;
-        for (int k = 0; k < 3; k++) {
-            int top = (k == r ? c : 0) / per[k] * per[k];
-            for (int i = 0; i < per[k] && top + i < count[k]; i++) {
-                bool hitbox = k == 0 ? hit(34 + i * 82, 112, 74, 104) : hit(30 + i * 148, k == 1 ? 248 : 342, 138, 70);
-                if (hitbox) { hr = k; hc = top + i; }
-            }
-        }
-        if (hr >= 0 && (hr != r || hc != c)) { ui_sound(SOUND_FOCUS); r = hr; c = hc; }
-        if (b == BTN_HOME || b == BTN_B || (b == BTN_A && pointing() && hit(0, 420, 120, 60))) return -1;
-        if (b == BTN_1 || (b == BTN_A && pointing() && hit(130, 420, 130, 60))) { *row_io = r; *col_io = c; return -3; }
-        if (b == BTN_PLUS || (b == BTN_A && pointing() && hit(280, 420, 170, 60))) { *row_io = r; *col_io = c; return -2; }
-        if (b == BTN_A && count[r] && (!pointing() || hr >= 0 || hit(460, 420, 180, 60))) {
-            *row_io = r;
-            *col_io = c;
-            return r == 0 ? c : 1000 + rows[r - 1][c];
-        }
-        if (b == BTN_LEFT && c > 0) c--;
-        if (b == BTN_RIGHT && c + 1 < count[r]) c++;
-        if (b == BTN_UP || b == BTN_DOWN) {
-            int d = b == BTN_UP ? -1 : 1;
-            for (int k = r + d; k >= 0 && k <= 2; k += d)
-                if (count[k]) { int pos = c % per[r]; r = k; c = clamp(pos, count[k]); break; }
-        }
-
-        background("Games Shop", dev);
-        for (int k = 0; k < 3; k++) {
-            float y = k == 0 ? 84 : k == 1 ? 222 : 316;
-            label(36, y, 17, k == r ? BLUE : INK, titles[k], 400);
-            if (k == 0 && !count[0]) {
-                panel(34, 112, 572, 104, 16, false);
-                center(320, 146, 17, MUTED, "Insert a disc, or copy your own discs to the drive.", 540);
-                continue;
-            }
-            int top = (k == r ? c : 0) / per[k] * per[k];
-            if (count[k] > per[k]) {
-                char pg[24];
-                snprintf(pg, sizeof pg, "%d / %d", (k == r ? c : 0) + 1, count[k]);
-                label(540, y + 2, 14, MUTED, pg, 70);
-            }
-            for (int i = 0; i < per[k] && top + i < count[k]; i++) {
-                int idx = top + i;
-                bool on = k == r && idx == c;
-                if (k == 0) {
-                    const ws_installed_t *it = &mine[idx];
-                    float x = 34 + i * 82, yy = 112 - (on ? 4 : 0);
-                    GXTexObj *tex = it->id[0] ? box_cover(it->id) : NULL;
-                    if (on) box(x - 4, yy - 4, 82, 112, 10, AQUA);
-                    if (tex) picture(tex, x, yy, 74, 104, WHITE);
-                    else {
-                        panel(x, yy, 74, 104, 10, on);
-                        center(x + 37, yy + 40, 12, INK, it->name, 70);
-                    }
-                    if (disc_item(it)) {
-                        box(x + 4, yy + 84, 66, 16, 8, BLUE);
-                        center(x + 37, yy + 85, 11, WHITE, "In drive", 64);
-                    }
-                } else {
-                    const ws_homebrew_t *a = &hb->apps[rows[k - 1][idx]];
-                    float x = 30 + i * 148, yy = (k == 1 ? 248 : 342) - (on ? 3 : 0);
-                    panel(x, yy, 138, 70, 14, on);
-                    GXTexObj *tex = app_icon(a->name);
-                    if (tex) picture(tex, x + 21, yy + 6, 96, 36, WHITE);
-                    center(x + 69, yy + 46, 13, INK, a->display_name, 130);
-                }
-            }
-        }
-        /* What is selected, in one line under the header. */
-        char info[140] = "";
-        if (count[r]) {
-            if (r == 0) {
-                const ws_installed_t *it = &mine[c];
-                snprintf(info, sizeof info, "%s   /   %s", it->name,
-                         disc_item(it) ? "in the drive" : !strcmp(it->platform, "gamecube") ? "GameCube" : "Wii");
-            } else {
-                const ws_homebrew_t *a = &hb->apps[rows[r - 1][c]];
-                snprintf(info, sizeof info, "%s   /   %s   /   %.1f MiB", a->display_name, a->author,
-                         a->archive_size / 1048576.);
-            }
-        }
-        label(50, 62, 14, MUTED, info, 540);
-        foot();
-        badge(22, 439, "B", "Back");
-        badge(140, 439, "1", "Search");
-        badge(290, 439, "+", "All games");
-        badge(491, 439, "A", r == 0 ? "Play" : "Get");
         present();
     }
 }
@@ -2428,7 +2268,11 @@ int ui_home(const ws_storage_t *dev, const char **labels, const ws_home_t *home,
         *sel_io = sel;
         if (b == BTN_HOME) return -1;
         if (b == BTN_B || (b == BTN_A && pointing() && hover < 0 && hit(460, 420, 180, 60))) return -2;
-        if (b == BTN_2 || (b == BTN_A && pointing() && hover < 0 && hit(200, 420, 170, 60))) return 13;
+        if (b == BTN_1 || (b == BTN_A && pointing() && hit(155, 420, 145, 60))) {
+            home_sound(dev);
+            continue;
+        }
+        if (b == BTN_2 || (b == BTN_A && pointing() && hit(300, 420, 160, 60))) return 13;
         if (b == BTN_A && (!pointing() || hover >= 0)) {
             if (sel == 0) return home->last ? 10 : 0;
             if (sel == 7) return 11;
@@ -2506,7 +2350,8 @@ int ui_home(const ws_storage_t *dev, const char **labels, const ws_home_t *home,
         }
         foot();
         badge(43, 439, "A", "Open");
-        badge(222, 439, "2", "Profile");
+        badge(175, 439, "1", music_enabled() ? "Sound" : "Muted");
+        badge(324, 439, "2", "Profile");
         badge(490, 439, "B", "Storage");
         present();
     }

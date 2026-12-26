@@ -350,7 +350,7 @@ static bool pair_computer(ws_config_t *cfg, ws_storage_t *dev)
             ui_wait_button();
             return false;
         }
-        ui_message("Paired with your computer.\nGames Shop is ready.");
+        ui_message("Paired with your computer.");
         ui_wait_button();
         return true;
     }
@@ -615,7 +615,7 @@ static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t 
 
 static ws_storage_t *drives; /* SD and USB */
 
-/* What happens when a game or app is chosen in My games or the Games Shop. */
+/* Open a disc, installed game or app from My games. */
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur)
 {
     if (!cur.size_bytes && !disc_item(&cur)) cur.size_bytes = storage_dir_size(cur.path);
@@ -978,7 +978,7 @@ int main(int argc, char **argv)
         }
 
         for (;;) {
-            int mode = ui_select_mode(dev, cfg.desktop);
+            int mode = ui_select_mode(dev);
             if (mode == -2)
                 break;
             if (mode < 0)

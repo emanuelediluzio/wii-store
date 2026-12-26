@@ -63,11 +63,6 @@ int ui_online_list(const ws_hb_catalog_t *rows, int sel, const ws_storage_t *dev
 bool ui_online_confirm(const ws_homebrew_t *game, const ws_storage_t *dev, const char *server);
 bool ui_filters(ws_filters_t *filters, const ws_storage_t *dev);
 void ui_splash(const char *status, int start, int end);
-/* Games Shop home. Returns an index into mine, 1000 + index into hb->apps, -1 back,
-   -2 all games, -3 search. row_io/col_io keep the selection between calls. */
-int ui_games_shop(const ws_installed_t *mine, int nmine, const ws_hb_catalog_t *hb,
-                  const int *const rows[2], const int nrow[2], const ws_storage_t *dev,
-                  int *row_io, int *col_io);
 /* One frame of the animated loading screen; t counts frames. */
 void ui_loading(const char *section, const char *status, int t);
 bool confirm_remove_copy(const ws_installed_t *item);

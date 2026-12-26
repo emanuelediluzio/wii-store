@@ -1,6 +1,8 @@
 use crate::{
     browse::{self, Card, Filters},
-    catalog, covers, library, shop, Session,
+    catalog, covers, library, shop,
+    theme::{self, BLUE, INK, MUTED, WHITE},
+    Session,
 };
 use eframe::egui::{self, vec2, Color32, RichText, Ui};
 use std::{
@@ -12,9 +14,6 @@ use std::{
     time::Duration,
 };
 
-const BLUE: Color32 = Color32::from_rgb(0, 103, 195);
-const INK: Color32 = Color32::from_rgb(19, 52, 88);
-const WHITE: Color32 = Color32::WHITE;
 type Task = (Arc<Session>, mpsc::Receiver<String>);
 #[derive(Default)]
 pub struct Preview {
@@ -155,7 +154,15 @@ impl Preview {
         });
     }
     fn art(&mut self, ui: &mut Ui, c: &Card, h: f32) {
-        let (r, _) = ui.allocate_exact_size(vec2(h * 176. / 240., h), egui::Sense::hover());
+        // App icons occupy the central 160 × 88 pixels in the shared Wii texture.
+        let apps = self.tab == 2;
+        let size = if apps {
+            let width = ui.available_width().min(172.).min(h * 1.65);
+            vec2(width, width * 96. / 176.)
+        } else {
+            vec2(h * 176. / 240., h)
+        };
+        let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         if !self.textures.contains_key(&c.token) && !c.art.is_empty() {
             match browse::image(c) {
                 Some(raw) if !raw.is_empty() => {
@@ -181,15 +188,25 @@ impl Preview {
             ui.painter().image(
                 tex.id(),
                 r,
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                if apps {
+                    egui::Rect::from_min_max(egui::pos2(0., 0.3), egui::pos2(1., 0.7))
+                } else {
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
+                },
                 WHITE,
             );
         } else {
             ui.painter().text(
                 r.center(),
                 egui::Align2::CENTER_CENTER,
-                "Wii",
-                egui::FontId::proportional(26.),
+                if apps {
+                    "App"
+                } else if c.gc {
+                    "GC"
+                } else {
+                    "Wii"
+                },
+                egui::FontId::proportional(22.),
                 BLUE,
             );
         }
@@ -197,33 +214,20 @@ impl Preview {
     fn filters(&mut self, ui: &mut Ui, apps: bool) {
         let f = &mut self.filters;
         let old = f.clone();
-        if !apps {
-            ui.horizontal(|ui| {
-                for (gc, name) in [(false, "Wii"), (true, "GameCube")] {
-                    let on = f.gc == gc;
-                    let button =
-                        egui::Button::new(RichText::new(name).strong().size(17.).color(if on {
-                            WHITE
-                        } else {
-                            INK
-                        }))
-                        .min_size(vec2(130., 36.))
-                        .fill(if on { BLUE } else { WHITE });
-                    if ui.add(button).clicked() && f.gc != gc {
-                        f.gc = gc;
-                        f.year = 0;
-                    }
-                }
-            });
-        }
+        let search_width = ui.available_width() - if apps { 401. } else { 666. };
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut f.q)
-                    .hint_text("Search by full title…")
-                    .desired_width(204.),
+                    .hint_text(if apps {
+                        "Search apps by name"
+                    } else {
+                        "Search games by title"
+                    })
+                    .margin(egui::Margin::symmetric(13, 7))
+                    .desired_width(search_width),
             );
             egui::ComboBox::from_id_salt("letter")
-                .width(92.)
+                .width(124.)
                 .selected_text(match f.initial.as_str() {
                     "" => "Any initial",
                     "0" => "0–9",
@@ -249,7 +253,7 @@ impl Preview {
                 &browse::GENRES
             };
             egui::ComboBox::from_id_salt("genre")
-                .width(129.)
+                .width(158.)
                 .selected_text(if f.genre.is_empty() {
                     options[0]
                 } else {
@@ -266,7 +270,7 @@ impl Preview {
                 });
             if !apps {
                 egui::ComboBox::from_id_salt("year")
-                    .width(97.)
+                    .width(120.)
                     .selected_text(if f.year == 0 {
                         "Any year".into()
                     } else {
@@ -278,14 +282,17 @@ impl Preview {
                             ui.selectable_value(&mut f.year, y, y.to_string());
                         }
                     });
-                egui::ComboBox::from_id_salt("sort").width(98.).show_index(
+                egui::ComboBox::from_id_salt("sort").width(120.).show_index(
                     ui,
                     &mut f.sort,
                     4,
                     |i| browse::SORTS[i],
                 );
             }
-            if ui.button("Reset").clicked() {
+            if ui
+                .add_sized([ui.available_width(), 34.], egui::Button::new("Reset"))
+                .clicked()
+            {
                 *f = Filters {
                     gc: f.gc,
                     ..Filters::default()
@@ -301,33 +308,69 @@ impl Preview {
             return false;
         }
         let apps = self.tab == 2;
-        ui.spacing_mut().item_spacing = vec2(9., 8.);
-        ui.horizontal(|ui| {
-            if ui.button("Download folder…").clicked() {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    self.destination = Some(dir);
+        ui.spacing_mut().item_spacing = vec2(14., 14.);
+        theme::panel()
+            .inner_margin(egui::Margin::symmetric(18, 16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().interact_size.y = 34.;
+                ui.spacing_mut().item_spacing = vec2(10., 12.);
+                ui.horizontal(|ui| {
+                    if self.selected.is_none() {
+                        if apps {
+                            ui.label(theme::bold("Homebrew apps", 22.));
+                        } else {
+                            for (gc, name) in [(false, "Wii"), (true, "GameCube")] {
+                                if ui
+                                    .add(theme::segment(name, 118., self.filters.gc == gc))
+                                    .clicked()
+                                    && self.filters.gc != gc
+                                {
+                                    self.filters.gc = gc;
+                                    self.filters.year = 0;
+                                    self.page = 0;
+                                }
+                            }
+                        }
+                    } else if ui.button("‹   Back to results").clicked() {
+                        self.selected = None;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Download folder…").clicked() {
+                            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                self.destination = Some(dir);
+                            }
+                        }
+                        if self.destination.is_some()
+                            && !roots.is_empty()
+                            && ui.button("Use shared folder").clicked()
+                        {
+                            self.destination = None;
+                        }
+                        if let Some(dir) = self.destination.as_ref().or(roots.first()) {
+                            if let Ok(n) = fs2::available_space(dir) {
+                                ui.colored_label(
+                                    BLUE,
+                                    format!("{:.1} GiB free", n as f64 / 1073741824.),
+                                );
+                            }
+                            ui.add(
+                                egui::Label::new(
+                                    dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy(),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(dir.display().to_string());
+                        } else {
+                            ui.colored_label(MUTED, "Choose where to save downloads");
+                        }
+                    });
+                });
+                if self.selected.is_none() {
+                    self.filters(ui, apps);
                 }
-            }
-            if self.destination.is_some()
-                && !roots.is_empty()
-                && ui.button("Use shared folder").clicked()
-            {
-                self.destination = None;
-            }
-            if let Some(dir) = self.destination.as_ref().or(roots.first()) {
-                if let Ok(n) = fs2::available_space(dir) {
-                    ui.colored_label(BLUE, format!("{:.1} GiB free", n as f64 / 1073741824.));
-                }
-                ui.add(egui::Label::new(dir.display().to_string()).truncate())
-                    .on_hover_text(dir.display().to_string());
-            } else {
-                ui.weak("Choose where to save downloads.");
-            }
-        });
+            });
         if let Some(c) = self.selected.clone() {
-            if ui.button("‹   Back to results").clicked() {
-                self.selected = None;
-            }
             crate::theme::panel().show(ui, |ui| {
                 ui.horizontal(|ui|{
                     self.art(ui,&c,300.);
@@ -354,8 +397,7 @@ impl Preview {
             });
             return true;
         }
-        self.filters(ui, apps);
-        ui.add_space(5.);
+
         let (data, partial) = match browse::snapshot(browse::Source::of(apps, self.filters.gc)) {
             Ok(Some(d)) => d,
             Ok(None) => {
@@ -421,37 +463,56 @@ impl Preview {
         if rows.is_empty() {
             ui.label("No matches. Try a shorter title or reset the filters.");
         }
-        let h = ((ui.available_height() - 153.) / 2.).clamp(100., 214.);
-        for line in rows
-            .iter()
-            .skip(10 * self.page)
-            .take(10)
-            .collect::<Vec<_>>()
-            .chunks(5)
-        {
-            ui.columns(5, |cols| {
-                for (col, &&c) in cols.iter_mut().zip(line) {
-                    if self.tile(col, c, h) {
-                        self.selected = Some(c.clone());
-                    }
+        let h = ((ui.available_height() - 177.) / 2.).clamp(96., 210.);
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for line in rows
+                    .iter()
+                    .skip(10 * self.page)
+                    .take(10)
+                    .collect::<Vec<_>>()
+                    .chunks(5)
+                {
+                    ui.columns(5, |cols| {
+                        for (col, &&c) in cols.iter_mut().zip(line) {
+                            if self.tile(col, c, h) {
+                                self.selected = Some(c.clone());
+                            }
+                        }
+                    });
                 }
             });
-        }
         true
     }
     fn tile(&mut self, col: &mut Ui, c: &Card, h: f32) -> bool {
-        let tile = egui::Frame::new()
-            .fill(WHITE)
-            .corner_radius(16)
-            .inner_margin(9)
+        let tile = theme::panel()
+            .corner_radius(18)
+            .inner_margin(egui::Margin::symmetric(11, 12))
             .show(col, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.;
                 ui.vertical_centered(|ui| {
-                    self.art(ui, c, h);
+                    if self.tab == 2 {
+                        let width = ui.available_width();
+                        let (r, _) =
+                            ui.allocate_exact_size(vec2(width, h.min(119.)), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(r, 12, egui::Color32::from_rgb(240, 249, 255));
+                        ui.scope_builder(
+                            egui::UiBuilder::new().max_rect(r).layout(
+                                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                            ),
+                            |ui| self.art(ui, c, r.height()),
+                        );
+                    } else {
+                        self.art(ui, c, h);
+                    }
+                    ui.add_space(3.);
+                    ui.add(egui::Label::new(theme::bold(&c.title, 16.).color(INK)).truncate());
                     ui.add(
-                        egui::Label::new(RichText::new(&c.title).color(INK).size(15.).strong())
-                            .truncate(),
+                        egui::Label::new(RichText::new(c.meta()).color(BLUE).size(13.)).truncate(),
                     );
-                    ui.add(egui::Label::new(RichText::new(c.meta()).color(BLUE).size(12.)).truncate());
                 });
             })
             .response
@@ -475,35 +536,61 @@ impl Preview {
             .as_ref()
             .is_none_or(|(t, g, _)| *g != gc || t.elapsed() > Duration::from_secs(5));
         if stale {
-            self.home = Some((std::time::Instant::now(), gc, crate::home::sections(data, 5)));
+            self.home = Some((
+                std::time::Instant::now(),
+                gc,
+                crate::home::sections(data, 5),
+            ));
         }
         let sections = std::mem::take(&mut self.home.as_mut().unwrap().2);
-        ui.horizontal(|ui| {
-            ui.heading(RichText::new(if gc { "GameCube home" } else { "Wii home" }).color(INK));
-            if !sections.iter().any(|s| s.title == "For you") {
-                ui.weak("Rate games in My games to get suggestions.");
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Browse all games  ›").clicked() {
-                    self.browse_all = true;
+        let rows = sections.len().max(1) as f32;
+        let h = ((ui.available_height() - 138. * rows) / rows).clamp(148., 228.);
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (index, sec) in sections.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(theme::bold(sec.title, 25.));
+                        if index == 0 {
+                            ui.colored_label(
+                                MUTED,
+                                format!(
+                                    "{} {} games",
+                                    data.len(),
+                                    if gc { "GameCube" } else { "Wii" }
+                                ),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(theme::segment("Browse all games  ›", 176., true))
+                                        .clicked()
+                                    {
+                                        self.browse_all = true;
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.columns(5, |cols| {
+                        for (col, c) in cols.iter_mut().zip(&sec.cards) {
+                            if self.tile(col, c, h) {
+                                self.selected = Some(c.clone());
+                            }
+                        }
+                    });
+                    ui.add_space(4.);
+                }
+                if !sections.iter().any(|s| s.title == "For you") {
+                    ui.vertical_centered(|ui| {
+                        ui.colored_label(
+                            MUTED,
+                            "Rate titles in My games for personalized suggestions.",
+                        );
+                    });
                 }
             });
-        });
-        let rows = sections.len().max(1) as f32;
-        let h = ((ui.available_height() - 95. * rows) / rows).clamp(90., 214.);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for sec in &sections {
-                ui.label(crate::theme::bold(sec.title, 19.).color(INK));
-                ui.columns(5, |cols| {
-                    for (col, c) in cols.iter_mut().zip(&sec.cards) {
-                        if self.tile(col, c, h) {
-                            self.selected = Some(c.clone());
-                        }
-                    }
-                });
-                ui.add_space(6.);
-            }
-        });
         if let Some(h) = self.home.as_mut() {
             h.2 = sections;
         }

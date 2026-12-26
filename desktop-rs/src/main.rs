@@ -209,7 +209,8 @@ impl eframe::App for App {
                             return;
                         }
                         if self.preview.tab == 4 {
-                            crate::theme::panel().show(ui, |ui| {
+                            let frame = if self.chat.joined() { crate::theme::panel() } else { egui::Frame::NONE };
+                            frame.show(ui, |ui| {
                                 self.chat.show(
                                     ui,
                                     &self.home,

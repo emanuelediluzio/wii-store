@@ -168,18 +168,88 @@ pub fn shop_icon(p: &Painter, c: Pos2, color: Color32, inside: Color32) {
         p.circle_filled(c + vec2(4. + 5. * i, 5. - 5. * i), 2., inside);
     }
 }
+/// Compact monitor, library spines, friends and remote controls in the Wii palette.
+pub fn glyph(p: &Painter, tab: usize, c: Pos2, fg: Color32, bg: Color32) {
+    let block = |x, y, w, h, radius, color| {
+        p.rect_filled(
+            Rect::from_center_size(c + vec2(x, y), vec2(w, h)),
+            radius,
+            color,
+        );
+    };
+    match tab {
+        0 => {
+            block(0., -2., 26., 18., 4, fg);
+            block(0., -2., 20., 12., 2, bg);
+            block(0., 8., 4., 4., 1, fg);
+            block(0., 10., 14., 3., 1, fg);
+        }
+        1 => shop_icon(p, c, fg, bg),
+        2 => {
+            for x in [-6., 6.] {
+                for y in [-6., 6.] {
+                    block(x, y, 10., 10., 3, fg);
+                }
+            }
+        }
+        3 => {
+            for x in [-8., 0., 8.] {
+                let y = if x == 0. { -2. } else { 1. };
+                block(x, y, 6., 21., 2, fg);
+                block(x, y + 6., 3., 2., 1, bg);
+            }
+        }
+        4 => {
+            for (x, y) in [(-6., -1.), (7., 1.)] {
+                p.circle_filled(c + vec2(x, y - 5.), 5., fg);
+                block(x, y + 6., 12., 9., 4, fg);
+            }
+        }
+        _ => {
+            block(0., 0., 28., 18., 8, fg);
+            block(-6., 0., 8., 2., 1, bg);
+            block(-6., 0., 2., 8., 1, bg);
+            for (x, y) in [(5., 2.), (9., -2.)] {
+                p.circle_filled(c + vec2(x, y), 2., bg);
+            }
+        }
+    }
+}
+
 pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 80.), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 100.), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 0, WHITE);
+    p.hline(
+        r.x_range(),
+        r.bottom(),
+        Stroke::new(1_f32, Color32::from_rgb(193, 225, 242)),
+    );
     let y = r.center().y;
-    logo(p, pos2(28., y - 17.), 34.);
+    let left = r.left() + 28.;
+    logo(p, pos2(left, y - 24.), 35.);
     p.text(
-        pos2(74., y),
+        pos2(left + 46., y - 10.),
         Align2::LEFT_CENTER,
         "Wii Store",
-        FontId::new(27., heavy()),
+        FontId::new(25., heavy()),
         INK,
+    );
+    p.circle_filled(
+        pos2(left + 51., y + 15.),
+        4.,
+        if active {
+            Color32::from_rgb(4, 176, 132)
+        } else {
+            Color32::from_rgb(147, 170, 195)
+        },
+    );
+    p.text(
+        pos2(left + 62., y + 15.),
+        Align2::LEFT_CENTER,
+        if active { "Sharing on" } else { "Sharing off" },
+        FontId::new(13., heavy()),
+        MUTED,
     );
     let about = ui
         .interact(
@@ -206,68 +276,120 @@ pub fn header(ui: &mut Ui, active: bool, tab: usize) -> usize {
         ui.data_mut(|data| data.insert_temp(id, open));
     }
     let mut next = tab;
-    // Centred, but never over the "Wii Store" title on the left.
-    let mut x = (r.center().x - 334.).max(r.left() + 212.);
-    for (i, (name, width)) in [
-        ("Shared folders", 144.),
-        ("Roms Games Shop", 193.),
-        ("Homebrew", 110.),
-        ("My games", 108.),
-        ("Friends", 90.),
-        ("Remote Play", 126.),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let bounds = Rect::from_center_size(pos2(x + width / 2., y), vec2(width, 46.));
+    let mut x = left + 174.;
+    let right = r.right() - 24.;
+    let shop_width = ((right - x - 374.) / 2.).clamp(210., 263.);
+    for (i, name, caption) in [
+        (1, "Roms Games Shop", "Download games"),
+        (2, "Open Shop Channel", "Download apps"),
+    ] {
+        let bounds = Rect::from_min_size(pos2(x, y - 34.), vec2(shop_width, 68.));
         let resp = ui
             .interact(bounds, ui.id().with(("nav", i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         let on = tab == i;
-        let bg = if on {
+        let fill = if on {
             BLUE
         } else if resp.hovered() {
             PALE
         } else {
-            WHITE
+            Color32::from_rgb(244, 251, 255)
         };
-        let fg = if on { WHITE } else { INK };
-        p.rect_filled(bounds, 23, bg);
-        if i == 1 {
-            shop_icon(p, pos2(x + 24., y), if on { WHITE } else { BLUE }, bg);
-        }
+        p.rect_filled(bounds, 19, fill);
+        p.rect_stroke(
+            bounds,
+            19,
+            if resp.hovered() || resp.has_focus() {
+                Stroke::new(2_f32, AQUA)
+            } else {
+                Stroke::new(
+                    1_f32,
+                    if on {
+                        BLUE
+                    } else {
+                        Color32::from_rgb(187, 221, 242)
+                    },
+                )
+            },
+            StrokeKind::Inside,
+        );
+        let icon = pos2(x + 32., y);
+        let accent = if i == 1 {
+            BLUE
+        } else {
+            Color32::from_rgb(0, 158, 198)
+        };
+        let icon_bg = if on { WHITE } else { accent };
+        p.rect_filled(Rect::from_center_size(icon, Vec2::splat(40.)), 12, icon_bg);
+        glyph(p, i, icon, if on { BLUE } else { WHITE }, icon_bg);
         p.text(
-            bounds.center() + vec2(if i == 1 { 16. } else { 0. }, 0.),
+            pos2(x + 62., y - 11.),
+            Align2::LEFT_CENTER,
+            name,
+            FontId::new(if shop_width < 228. { 15. } else { 16.5 }, heavy()),
+            if on { WHITE } else { INK },
+        );
+        p.text(
+            pos2(x + 62., y + 12.),
+            Align2::LEFT_CENTER,
+            caption,
+            FontId::new(14., heavy()),
+            if on { WHITE } else { BLUE },
+        );
+        if resp.clicked() {
+            next = i;
+        }
+        x += shop_width + 12.;
+    }
+    let step = (right - x - 12.) / 4.;
+    for (i, name, pad) in [
+        (0, "Shared folders", 14.),
+        (3, "My games", -5.),
+        (4, "Friends", -10.),
+        (5, "Remote Play", 1.),
+    ] {
+        let width = step + pad;
+        let bounds = Rect::from_min_size(pos2(x, y - 34.), vec2(width, 68.));
+        let resp = ui
+            .interact(bounds, ui.id().with(("nav", i)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let on = tab == i;
+        let fill = if on { PALE } else { WHITE };
+        if on || resp.hovered() || resp.has_focus() {
+            p.rect_filled(bounds, 18, fill);
+            p.rect_stroke(
+                bounds,
+                18,
+                Stroke::new(
+                    2_f32,
+                    if on {
+                        AQUA
+                    } else {
+                        Color32::from_rgb(176, 218, 242)
+                    },
+                ),
+                StrokeKind::Inside,
+            );
+        }
+        glyph(p, i, bounds.center() - vec2(0., 10.), BLUE, fill);
+        p.text(
+            bounds.center() + vec2(0., 16.),
             Align2::CENTER_CENTER,
             name,
-            FontId::new(15., heavy()),
-            fg,
+            FontId::new(if step < 92. { 13. } else { 14. }, heavy()),
+            if on { BLUE } else { INK },
         );
         if resp.clicked() {
             next = i;
         }
         x += width + 4.;
     }
-    if r.width() < 1130. {
-        return next;
-    }
-    let status = pos2(r.right() - 75., y);
-    p.rect_filled(Rect::from_center_size(status, vec2(124., 35.)), 18, PALE);
-    p.circle_filled(
-        status - vec2(40., 0.),
-        5.,
-        if active {
-            Color32::from_rgb(3, 175, 123)
-        } else {
-            Color32::from_rgb(130, 159, 182)
-        },
-    );
-    p.text(
-        status + vec2(8., 0.),
-        Align2::CENTER_CENTER,
-        if active { "Sharing" } else { "Offline" },
-        FontId::new(15., heavy()),
-        MUTED,
-    );
     next
+}
+
+pub fn segment(text: &str, width: f32, selected: bool) -> Button<'static> {
+    Button::new(bold(text, 15.).color(if selected { WHITE } else { BLUE }))
+        .min_size(vec2(width, 36.))
+        .corner_radius(18)
+        .fill(if selected { BLUE } else { PALE })
 }

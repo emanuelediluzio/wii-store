@@ -113,7 +113,10 @@ impl Player {
         std::thread::spawn(move || {
             let mut games: Vec<_> = library::scan(&roots).games.into_values().collect();
             games.sort_by_key(|g| g.title.to_lowercase());
-            let ids: Vec<_> = games.iter().map(|g| (g.id.clone(), g.cover_id().to_owned())).collect();
+            let ids: Vec<_> = games
+                .iter()
+                .map(|g| (g.id.clone(), g.cover_id().to_owned()))
+                .collect();
             if tx.send(games).is_err() {
                 return;
             }
@@ -164,35 +167,67 @@ impl Player {
             }
             return;
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("My games");
-            if ui.button("Refresh").clicked() || !self.initialized {
-                self.scan(Self::folders(home, roots, dest), home);
-            }
-            if ui.button("Choose Dolphin…").clicked() {
-                if let Some(mut f) = rfd::FileDialog::new().pick_file() {
-                    if f.extension().is_some_and(|s| s == "app") {
-                        f = f.join("Contents/MacOS/Dolphin")
+        ui.spacing_mut().item_spacing = egui::vec2(14., 16.);
+        theme::panel()
+            .inner_margin(egui::Margin::symmetric(20, 16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = egui::vec2(12., 12.);
+                ui.spacing_mut().interact_size.y = 36.;
+                ui.horizontal(|ui| {
+                    ui.label(theme::bold("My games", 25.).color(theme::INK));
+                    ui.add_space((ui.available_width() - 430.).max(0.));
+                    if ui.button("Refresh").clicked() || !self.initialized {
+                        self.scan(Self::folders(home, roots, dest), home);
                     }
-                    if f.is_file() {
-                        let _ = fs::create_dir_all(home);
-                        let _ = fs::write(home.join("dolphin.txt"), f.to_string_lossy().as_bytes());
-                        self.emulator = Some(f);
-                        self.status.clear();
+                    if ui.button("Choose Dolphin…").clicked() {
+                        if let Some(mut f) = rfd::FileDialog::new().pick_file() {
+                            if f.extension().is_some_and(|s| s == "app") {
+                                f = f.join("Contents/MacOS/Dolphin")
+                            }
+                            if f.is_file() {
+                                let _ = fs::create_dir_all(home);
+                                let _ = fs::write(
+                                    home.join("dolphin.txt"),
+                                    f.to_string_lossy().as_bytes(),
+                                );
+                                self.emulator = Some(f);
+                                self.status.clear();
+                            }
+                        }
                     }
-                }
-            }
-            if ui.button("Open game…").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Game", &["iso", "wbfs", "rvz", "gcz", "ciso", "dol", "elf"])
-                    .pick_file()
-                {
-                    self.start(&path, None);
-                }
-            }
-        });
+                    if ui.add(theme::segment("Open game…", 132., true)).clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter(
+                                "Game",
+                                &["iso", "wbfs", "rvz", "gcz", "ciso", "dol", "elf"],
+                            )
+                            .pick_file()
+                        {
+                            self.start(&path, None);
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .desired_width((ui.available_width() - 346.).max(120.))
+                            .hint_text("Search your library"),
+                    );
+                    for (i, p) in ["All", "Wii", "GameCube"].iter().enumerate() {
+                        if ui.add(theme::segment(p, 96., self.platform == i)).clicked() {
+                            self.platform = i;
+                        }
+                    }
+                });
+            });
+        egui::ScrollArea::vertical().id_salt("library-content").auto_shrink([false,false]).show(ui,|ui|{
+        theme::panel().inner_margin(egui::Margin::symmetric(20,12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing=egui::vec2(12., 8.);
+            ui.spacing_mut().interact_size.y=34.;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Music");
+            ui.label(theme::bold("Menu music", 16.).color(theme::INK));
             if ui.button("Wii Store").clicked() {
                 self.status = self
                     .play(None)
@@ -220,12 +255,6 @@ impl Player {
                 sink.set_volume(self.volume);
             }
         });
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search games"));
-            for (i, p) in ["All", "Wii", "GameCube"].iter().enumerate() {
-                let color = if self.platform == i { theme::WHITE } else { theme::INK };
-                ui.selectable_value(&mut self.platform, i, egui::RichText::new(*p).color(color));
-            }
         });
         if self.scan.is_some() || self.art.is_some() {
             ui.ctx()
@@ -259,7 +288,20 @@ impl Player {
         if self.scan.is_some() {
             ui.spinner();
         } else if self.games.is_empty() {
-            ui.label("Add folders under Shared folders, then refresh. No server required.");
+            ui.add_space(6.);
+            ui.vertical_centered(|ui| {
+                ui.set_max_width(680.);
+                theme::panel().inner_margin(egui::Margin::symmetric(30,22)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical_centered(|ui| {
+                        ui.spacing_mut().item_spacing.y = 10.;
+                        theme::folder_hero(ui);
+                        ui.label(theme::bold("Your Wii and GameCube library",24.).color(theme::INK));
+                        ui.colored_label(theme::MUTED, "Choose folders in Shared folders, then refresh to see your games here.");
+                        ui.colored_label(theme::MUTED, "You can also open a game directly in Dolphin.");
+                    });
+                });
+            });
         }
         let mut selected = None;
         if let Some(id) = self.detail.clone() {
@@ -277,7 +319,7 @@ impl Player {
             }
         }
         let q = self.query.to_lowercase();
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.scope(|ui| {
             let visible: Vec<_> = self
                 .games
                 .iter()
@@ -358,6 +400,7 @@ impl Player {
         if let Some(g) = selected {
             self.start(&g.source.clone(), Some(&g))
         }
+        });
     }
     fn game_detail(&mut self, ui: &mut Ui, g: &library::Game, home: &Path) {
         if ui.button("‹   Back to My games").clicked() {

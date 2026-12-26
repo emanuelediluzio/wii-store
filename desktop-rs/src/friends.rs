@@ -439,8 +439,20 @@ impl Chat {
     fn setup(&mut self, ui: &mut Ui, home: &Path, host: Option<std::net::IpAddr>) {
         let previous = self.global;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.global, false, "Local room");
-            ui.selectable_value(&mut self.global, true, "Friends everywhere");
+            ui.label(theme::bold("Friends", 25.).color(INK));
+            ui.add_space(30.);
+            if ui
+                .add(theme::segment("Local room", 150., !self.global))
+                .clicked()
+            {
+                self.global = false;
+            }
+            if ui
+                .add(theme::segment("Friends everywhere", 205., self.global))
+                .clicked()
+            {
+                self.global = true;
+            }
         });
         if previous != self.global {
             std::mem::swap(&mut self.profile, &mut self.global_profile);
@@ -452,14 +464,14 @@ impl Chat {
         ui.add_space(12.);
         let p = &mut self.profile;
         ui.horizontal(|ui| {
-            avatar(ui, &p.icon, 96.);
+            avatar(ui, &p.icon, 122.);
             ui.add_space(14.);
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("Nickname").color(MUTED));
                 ui.add(
                     egui::TextEdit::singleline(&mut p.nick)
                         .char_limit(16)
-                        .desired_width(240.)
+                        .desired_width(448.)
                         .hint_text(if self.global {
                             "2–16 letters or digits"
                         } else {
@@ -471,7 +483,7 @@ impl Chat {
                 ui.add(
                     egui::TextEdit::singleline(&mut p.bio)
                         .char_limit(40)
-                        .desired_width(240.)
+                        .desired_width(448.)
                         .hint_text("Ready for Mario Kart tonight"),
                 );
             });
@@ -584,9 +596,30 @@ impl Chat {
         }
     }
 
+    pub fn joined(&self) -> bool {
+        self.joined
+    }
+
     pub fn show(&mut self, ui: &mut Ui, home: &Path, host: Option<std::net::IpAddr>) {
         if !self.joined {
-            self.setup(ui, home, host);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.set_max_width(744.);
+                        ui.add_space(12.);
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            theme::panel()
+                                .inner_margin(egui::Margin::symmetric(32, 24))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.spacing_mut().item_spacing = egui::vec2(12., 8.);
+                                    ui.spacing_mut().interact_size.y = 32.;
+                                    self.setup(ui, home, host);
+                                });
+                        });
+                    });
+                });
             return;
         }
         self.receive();
