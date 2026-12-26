@@ -13,6 +13,7 @@
 #include <strings.h>
 #include "artwork.h"
 #include "play.h"
+#include "pads.h"
 #include "ios_handoff.h"
 #include "meta_args.h"
 
@@ -220,5 +221,6 @@ const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev)
     int n = app_args(path, tail, sizeof tail - 32);
     n += sprintf(tail + n, "-sdmode=%d", dev->id == DEV_SD) + 1;
     n += sprintf(tail + n, "%s", game->id) + 1;
+    pads_before_launch(dev, game->id);
     return boot_dol(path, tail, n);
 }

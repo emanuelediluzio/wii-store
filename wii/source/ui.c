@@ -1,3 +1,4 @@
+#include "pads.h"
 #include "music.h"
 #include "http.h"
 #include "config.h"
@@ -1225,7 +1226,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
         options[count] = options[count - 1];
         actions[count] = 3;
         options[count - 1] =
-            !strcmp(item->platform, "wii") ? "Online & USB Loader GX" : "Open USB Loader GX";
+            !strcmp(item->platform, "wii") ? "Controller, online & GX" : "Open USB Loader GX";
         actions[count - 1] = 7;
         count++;
     }
@@ -1250,10 +1251,11 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
     if (act == 7) {
         if (strcmp(item->platform, "wii"))
             return 7;
-        const char *opts[] = {"Play", "Choose online server", "Open USB Loader GX", "Back"};
+        const char *opts[] = {"Play", "Choose online server", "Choose controller", "Open USB Loader GX", "Back"};
         char title[100];
         gx_profile(item->id, title, sizeof title);
-        int selected = menu(title, NULL, opts, 4, 0, false);
+        int selected = menu(title, NULL, opts, 5, 0, false);
+        if (selected == 2) return 9;
         if (selected == 1) {
             /* USB Loader GX changes the server inside the game as it starts: the Wii's own
                network settings stay as they are. Only "Console DNS" relies on them. */
@@ -1270,7 +1272,7 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
             const char *next[] = {"Play now", "Back"};
             return menu(title, NULL, next, 2, 0, false) == 0 ? 6 : 0;
         }
-        return selected == 0 ? 6 : selected == 2 ? 7 : 0;
+        return selected == 0 ? 6 : selected == 3 ? 7 : 0;
     }
     if (act == 1)
         artwork_reset(item->id);
@@ -1282,6 +1284,36 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
             return 0;
     }
     return act;
+}
+
+/* PS4 pad or Wii Remote for this game. True to play it now. */
+bool ui_controller(const ws_storage_t *dev, const ws_installed_t *item)
+{
+    static const char *names[] = {"Wii Remote", "PS4: Remote only", "PS4: Remote + Nunchuk", "PS4: Classic Controller"};
+    const char *opts[] = {names[0], names[2], names[3], names[1], "Pair a PS4 pad"};
+    const int modes[] = {PAD_NORMAL, PAD_NUNCHUK, PAD_CLASSIC, PAD_WIIMOTE};
+    char title[80];
+    snprintf(title, sizeof title, "Controller / %s", names[pads_choice(dev, item->id)]);
+    int k = menu(title, NULL, opts, 5, 0, false);
+    if (k < 0) return false;
+    if (k == 4) {
+        ui_message("%s", pads_pair(dev)); /* does not come back when it starts */
+        ui_wait_button();
+        return false;
+    }
+    if (modes[k] != PAD_NORMAL && !pads_slot()) {
+        ui_message("The PS4 pad module is not installed.\nSee Controllers in the Wii Store guide.");
+        ui_wait_button();
+        return false;
+    }
+    if (!pads_choose(dev, item->id, modes[k])) {
+        ui_message("Could not save GX settings.\nCheck your GX installation and SD/USB.");
+        ui_wait_button();
+        return false;
+    }
+    snprintf(title, sizeof title, "Controller / %s", names[modes[k]]);
+    const char *next[] = {"Play now", "Back"};
+    return menu(title, NULL, next, 2, 0, false) == 0;
 }
 
 const char *ws_genres[] = {"All genres", "Action", "Adventure", "Fighting",     "Misc",

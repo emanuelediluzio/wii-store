@@ -23,11 +23,13 @@ jobs:
           git submodule update -q --init --recursive
           g++ -O2 .tools/main.cpp -o "$DEVKITPRO/tools/bin/stripios"
           cmake --version
+          # A fixed date gives the same file each time: Wii Store finds the module by its hash.
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           cmake --preset Release
           cmake --build build/Release
           ls -la build/Release/*.app
           mkdir ../out && cp build/Release/FAKEMOTE*.app LICENSE.txt ../out/
-          cd ../out && sha256sum *.app
+          cd ../out && sha1sum *.app
       - uses: actions/upload-artifact@v4
         with: {name: Fakemote, path: out/, if-no-files-found: error}
   pairing:

@@ -654,6 +654,7 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
         if (!act) return;
     }
     if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
+    if (act == 9) act = ui_controller(dev, &cur) ? 6 : 0;
     if (!cfg->server[0] && act != 6 && act != 7 && act != 3 && act != 0) {
         ui_message("This action requires a server connection.");
         ui_wait_button();

@@ -60,7 +60,17 @@ void gx_profile(const char *id, char *out, int n)
 // retain the previous configuration on disk until the next successful edit.
 #include <errno.h>
 #include <ctype.h>
-static bool write_profile(const char *id, int mode, FILE *src, FILE *out)
+/* A field by its whole name: "ios:" must not match inside "autoios:". */
+static char *find_field(char *line, const char *name)
+{
+    size_t n = strlen(name);
+    for (char *p = line; (p = strstr(p, name)); p += n)
+        if (p[n] == ':' && p > line && (p[-1] == ' ' || p[-1] == ';' || p[-1] == '='))
+            return p;
+    return NULL;
+}
+
+static bool write_profile(const char *id, const char *name, int value, FILE *src, FILE *out)
 {
     char *line = malloc(20480);
     if (!line)
@@ -88,29 +98,29 @@ static bool write_profile(const char *id, int mode, FILE *src, FILE *out)
             break;
         }
         found = true;
-        char *field = strstr(line, "PrivateServer:");
+        char *field = find_field(line, name);
         if (field) {
             char *end = strchr(field, ';');
-            if (!end || strstr(end, "PrivateServer:")) {
+            if (!end || find_field(end, name)) {
                 ok = false;
                 break;
             }
             *field = 0;
-            fprintf(out, "%sPrivateServer:%d%s", line, mode, end);
+            fprintf(out, "%s%s:%d%s", line, name, value, end);
         } else {
             line[strcspn(line, "\r\n")] = 0;
-            fprintf(out, "%s PrivateServer:%d;\n", line, mode);
+            fprintf(out, "%s %s:%d;\n", line, name, value);
         }
     }
     free(line);
     if (!found)
-        fprintf(out, "game:%s = PrivateServer:%d;\n", id, mode);
+        fprintf(out, "game:%s = %s:%d;\n", id, name, value);
     return ok && valid && (!src || !ferror(src)) && !ferror(out);
 }
 
-bool gx_set_server(const char *id, int mode)
+static bool set_field(const char *id, const char *name, int value)
 {
-    if (strlen(id) != 6 || mode < -1 || mode > 3) /* a custom address is set in GX itself */
+    if (strlen(id) != 6)
         return false;
     for (int i = 0; i < 6; i++)
         if (!isalnum((unsigned char)id[i]))
@@ -126,7 +136,7 @@ bool gx_set_server(const char *id, int mode)
     if (!src && (errno != ENOENT || !access(old, F_OK)))
         return false;
     FILE *out = fopen(tmp, "wb");
-    bool ok = out && write_profile(id, mode, src, out);
+    bool ok = out && write_profile(id, name, value, src, out);
     if (src)
         fclose(src);
     if (out && fclose(out))
@@ -147,6 +157,37 @@ bool gx_set_server(const char *id, int mode)
     if (src)
         rename(old, path);
     return false;
+}
+
+bool gx_set_server(const char *id, int mode)
+{
+    /* a custom address is set in GX itself */
+    return mode >= -1 && mode <= 3 && set_field(id, "PrivateServer", mode);
+}
+
+/* Which IOS runs this game: ios is the slot, autoios 1 uses it and 0 lets GX pick; -1 both as in
+   GX's own settings. */
+bool gx_set_ios(const char *id, int ios, int autoios)
+{
+    return set_field(id, "ios", ios) && set_field(id, "autoios", autoios);
+}
+
+void gx_get_ios(const char *id, int *ios, int *autoios)
+{
+    *ios = *autoios = -1;
+    char path[128];
+    snprintf(path, sizeof path, "%s/GXGameSettings.cfg", gx_root());
+    FILE *f = fopen(path, "r");
+    char *line = malloc(20480);
+    while (f && line && fgets(line, 20480, f)) {
+        if (strncasecmp(line, "game:", 5) || strncasecmp(line + 5, id, 6) || line[11] != ' ') continue;
+        char *p = find_field(line, "ios"), *q = find_field(line, "autoios");
+        if (p) *ios = atoi(p + 4);
+        if (q) *autoios = atoi(q + 8);
+        break;
+    }
+    if (f) fclose(f);
+    free(line);
 }
 
 /* ---- Back to Wii Store after a game ----------------------------------------------------
