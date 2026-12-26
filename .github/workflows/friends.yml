@@ -1,0 +1,20 @@
+name: Friends and game settings
+on:
+  push:
+    paths: ['friends-worker/**', 'desktop-rs/src/friends.rs', 'wii/source/gxprofile.c', 'wii/tests/gxprofile.c', '.github/workflows/friends.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node friends-worker/test.mjs
+      - run: |
+          cc -DWS_HOST_TEST -Iwii/source wii/tests/gxprofile.c wii/source/gxprofile.c -o "$RUNNER_TEMP/testgx"
+          cd "$(mktemp -d)"
+          "$RUNNER_TEMP/testgx"

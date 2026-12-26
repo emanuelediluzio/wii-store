@@ -186,6 +186,9 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 theme::sky(ui);
                 self.preview.navigation(ui, self.active.is_some());
+                if self.preview.tab != 4 {
+                    self.chat.background(ctx, self.active.as_ref().map(|_| self.ip));
+                }
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(28, 14))
                     .show(ui, |ui| {

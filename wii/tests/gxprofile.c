@@ -1,4 +1,4 @@
-// Run from a fresh temporary working directory. No Wii SDK required.
+// Compile with -DWS_HOST_TEST and run from a fresh temporary working directory. No Wii SDK required.
 #include "play.h"
 #include <assert.h>
 #include <stdio.h>

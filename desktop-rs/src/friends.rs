@@ -589,20 +589,7 @@ impl Chat {
             self.setup(ui, home, host);
             return;
         }
-        if let Some(Ok(result)) = self.rx.as_ref().map(|r| r.try_recv()) {
-            self.rx = None;
-            match result {
-                Ok(txt) => {
-                    self.parse(&txt);
-                    self.status.clear();
-                    if self.sent.as_ref() == Some(&self.text) {
-                        self.text.clear();
-                    }
-                }
-                Err(e) => self.status = e,
-            }
-            self.sent = None;
-        }
+        self.receive();
         let mut action: Option<(&str, String)> = None;
         // Header: me, invitation, profile.
         ui.horizontal(|ui| {
@@ -874,11 +861,48 @@ impl Chat {
             ui.colored_label(MUTED, &self.status);
         }
         ui.ctx().request_repaint_after(Duration::from_millis(200));
+        self.send_if_due(host, action, 2);
+    }
+
+    fn receive(&mut self) {
+        if let Some(Ok(result)) = self.rx.as_ref().map(|r| r.try_recv()) {
+            self.rx = None;
+            match result {
+                Ok(txt) => {
+                    self.parse(&txt);
+                    self.status.clear();
+                    if self.sent.as_ref() == Some(&self.text) {
+                        self.text.clear();
+                    }
+                }
+                Err(e) => self.status = e,
+            }
+            self.sent = None;
+        }
+    }
+
+    // Keep presence and Dolphin launches visible after leaving the Friends tab.
+    pub fn background(&mut self, ctx: &egui::Context, host: Option<std::net::IpAddr>) {
+        if !self.joined {
+            return;
+        }
+        self.receive();
+        self.send_if_due(host, None, 12);
+        ctx.request_repaint_after(Duration::from_secs(2));
+    }
+
+    fn send_if_due(
+        &mut self,
+        host: Option<std::net::IpAddr>,
+        action: Option<(&str, String)>,
+        interval: u64,
+    ) {
         if self.rx.is_none()
             && (action.is_some()
+                || !PENDING.lock().unwrap().is_empty()
                 || self
                     .last
-                    .is_none_or(|t| t.elapsed() > Duration::from_secs(2)))
+                    .is_none_or(|t| t.elapsed() > Duration::from_secs(interval)))
         {
             let pending = if action.is_none() {
                 PENDING.lock().unwrap().pop()

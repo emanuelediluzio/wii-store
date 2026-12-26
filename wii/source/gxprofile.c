@@ -153,6 +153,7 @@ bool gx_set_server(const char *id, int mode)
    USB Loader GX can patch a game so that leaving it starts a channel ("Return to" in its
    loader settings, saved as returnTo = <lower title ID in hex> in GXGlobal.cfg). The Wii
    Store channel (00010001-WSTQ) starts Wii Store again, so pointing GX at it brings you back. */
+#ifndef WS_HOST_TEST
 #include <ogc/es.h>
 #define WS_CHANNEL 0x0001000157535451ULL
 
@@ -161,6 +162,8 @@ bool ws_channel_installed(void)
     u32 size = 0;
     return ES_GetStoredTMDSize(WS_CHANNEL, &size) >= 0 && size > 0;
 }
+
+#endif
 
 /* 1 when GX already returns to Wii Store, 0 when not, -1 when GX is not there. */
 int gx_return_state(void)
