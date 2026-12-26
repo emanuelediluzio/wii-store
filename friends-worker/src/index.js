@@ -15,20 +15,39 @@ const PLAYING_MS = 3 * 3600_000;
 const REPO = "emanuelediluzio/wii-store";
 const ZIP = "Wii-Store-Homebrew.zip";
 
+// Ask github.com, not api.github.com: the API limits requests per IP address, and Workers share theirs.
+async function fromGitHub() {
+  const headers = { "user-agent": "wiistore-friends" };
+  const r = await fetch(`https://github.com/${REPO}/releases/latest`, { headers, redirect: "manual" });
+  const tag = /\/releases\/tag\/v([0-9][0-9.]*)$/.exec(r.headers.get("location") || "");
+  if (!tag) throw new Error("no release: github " + r.status);
+  const url = `https://github.com/${REPO}/releases/download/v${tag[1]}/${ZIP}`;
+  const zip = await fetch(url, { method: "HEAD", headers });
+  const size = Number(zip.headers.get("content-length"));
+  if (!zip.ok || !size) throw new Error("no zip: github " + zip.status);
+  return { version: tag[1], size, url };
+}
+
 // The Wii has no TLS: fetch the release from GitHub here and hand it over plain.
+// If GitHub does not answer, fall back to the last release seen.
 async function latest(ctx) {
-  const cache = caches.default, key = new Request("https://cache.wiistore/latest");
-  let hit = await cache.match(key);
+  const cache = caches.default;
+  const fresh = new Request("https://cache.wiistore/latest"), last = new Request("https://cache.wiistore/last-seen");
+  const hit = await cache.match(fresh);
   if (hit) return hit.json();
-  const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,
-    { headers: { "user-agent": "wiistore-friends", accept: "application/vnd.github+json" } });
-  if (!r.ok) throw new Error("github " + r.status);
-  const j = await r.json();
-  const asset = (j.assets || []).find((a) => a.name === ZIP);
-  if (!asset) throw new Error("no zip");
-  const info = { version: String(j.tag_name || "").replace(/^v/, ""), size: asset.size, url: asset.browser_download_url };
-  ctx.waitUntil(cache.put(key, new Response(JSON.stringify(info), { headers: { "cache-control": "max-age=600" } })));
-  return info;
+  const keep = (key, info, age) => ctx.waitUntil(cache.put(key,
+    new Response(JSON.stringify(info), { headers: { "cache-control": `max-age=${age}` } })));
+  try {
+    const info = await fromGitHub();
+    keep(fresh, info, 600);
+    keep(last, info, 30 * 86400);
+    return info;
+  } catch (e) {
+    console.error("update check:", e.message);
+    const old = await cache.match(last);
+    if (!old) throw e;
+    return old.json();
+  }
 }
 
 async function update(path, ctx) {
