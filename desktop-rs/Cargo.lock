@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "wii-store-pc"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "binrw",
  "crc32fast",
