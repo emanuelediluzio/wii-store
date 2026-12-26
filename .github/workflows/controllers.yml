@@ -1,0 +1,47 @@
+# Builds the parts that let a PlayStation pad act as a Wii Remote. They are other
+# people's GPL projects, compiled here unchanged from fixed commits.
+name: Controllers
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/controllers.yml]
+permissions:
+  contents: read
+jobs:
+  fakemote:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - name: Build the cIOS module
+        shell: bash
+        run: |
+          set -eo pipefail
+          command -v g++ || (apt-get update -qq && apt-get install -y -qq g++)
+          git clone -q https://github.com/itskobold/fakemote
+          cd fakemote
+          git checkout -q 12aadc2208a02b7cec818713a88c027c67436ca0
+          git submodule update -q --init --recursive
+          g++ -O2 .tools/main.cpp -o "$DEVKITPRO/tools/bin/stripios"
+          cmake --version
+          cmake --preset Release
+          cmake --build build/Release
+          ls -la build/Release/*.app
+          mkdir ../out && cp build/Release/FAKEMOTE*.app LICENSE.txt ../out/
+          cd ../out && sha256sum *.app
+      - uses: actions/upload-artifact@v4
+        with: {name: Fakemote, path: out/, if-no-files-found: error}
+  pairing:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitppc:latest
+    steps:
+      - name: Build the pairing tool
+        shell: bash
+        run: |
+          set -eo pipefail
+          git clone -q https://github.com/itskobold/ds4pair_wii
+          cd ds4pair_wii
+          git checkout -q accd017263f1b61e5bfc2293b3c084b9f16012a2
+          make
+          mkdir ../out && cp *.dol ../out/boot.dol
+      - uses: actions/upload-artifact@v4
+        with: {name: ds4pair, path: out/, if-no-files-found: error}
