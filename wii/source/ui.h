@@ -29,7 +29,7 @@ bool ui_input_text(const char *prompt, char *buf, int max_len);
 int  ui_select_device(ws_storage_t devs[DEV_COUNT]);
 
 /* Returns 0 = Games, 1 = Queue, 2 = Homebrew, 3 = Installed, -1/-2 = back/exit. */
-int  ui_select_mode(const ws_storage_t *dev, bool desktop);
+int  ui_select_mode(const ws_storage_t *dev);
 
 /* Installed drive manager: returns index, or -2 = back, -1 = exit. */
 int  ui_installed_list(const ws_installed_t *items, int count, int selected,
