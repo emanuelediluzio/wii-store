@@ -3,6 +3,8 @@
 #include "storage.h"
 void gx_profile(const char *,char *,int);
 bool gx_set_server(const char *id,int mode);
+bool gx_set_ios(const char *id,int ios,int autoios);
+void gx_get_ios(const char *id,int *ios,int *autoios);
 const char *open_gx(const ws_storage_t *);
 /* Successful launches never return. */
 const char *play_installed(const ws_installed_t *game, const ws_storage_t *dev);

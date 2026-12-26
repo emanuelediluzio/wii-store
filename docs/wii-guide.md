@@ -136,6 +136,20 @@ If the channel shows *Wii Store is not on the SD card or USB drive*, copy the `a
 
 With the channel installed, the first time you start a Wii game Wii Store asks *Come back to Wii Store after the game?* If you answer yes, it sets USB Loader GX's **Return to** option to the Wii Store channel. When you leave a game, the Wii starts Wii Store again instead of the Wii Menu. Change it later in USB Loader GX under **Settings → Loader Settings → Return To**, or delete `apps/wii-store/return.txt` to be asked again.
 
+## PS4 pads (experimental)
+
+A DualShock 4 can stand in for the Wii Remote, by cable or over the Wii's own Bluetooth. This uses [fakemote](https://github.com/itskobold/fakemote), a module that lives inside a cIOS. It is new software and **has not been tested on a real Wii with Wii Store yet**. PS5 pads do not work in Wii games; by cable they work in GameCube games, through Nintendont.
+
+The [Controllers workflow](https://github.com/emanuelediluzio/wii-store/actions/workflows/controllers.yml) builds the parts: `FAKEMOTE.app`, `ds4pair_wii` and a Nintendont that accepts Bluetooth pads.
+
+1. Back up the Wii's NAND first (BootMii).
+2. Add `FAKEMOTE.app` to a d2x cIOS with base 58, as [its instructions](https://github.com/itskobold/fakemote#installation) say, and install it in a **free slot between 201 and 255**. Do not replace the cIOS your games use now. Wii Store finds the slot by itself.
+3. Copy `ds4pair_wii` to `apps/ds4pair_wii/boot.dol`.
+4. On a Wii game press **2 (More) → Controller, online & GX → Choose controller → Pair a PS4 pad**. Connect the pad by cable and press A. Once is enough: afterwards press PS to connect it.
+5. In the same menu choose **PS4: Remote + Nunchuk**, **PS4: Classic Controller** or **PS4: Remote only** for that game. **Wii Remote** puts the game's earlier USB Loader GX settings back.
+
+While playing, the touchpad moves the pointer and L2+R2+L3+R3 switches between the three. GameCube games need the modified Nintendont and a separate IOS in slot 200, described in the same instructions.
+
 ## Troubleshooting
 
 | Problem | What to do |

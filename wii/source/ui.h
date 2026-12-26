@@ -35,6 +35,7 @@ int  ui_select_mode(const ws_storage_t *dev, bool desktop);
 int  ui_installed_list(const ws_installed_t *items, int count, int selected,
                        const ws_storage_t *dev);
 /* Returns: 0 = back, 1 = fetch cover, 2 = fetch cheats, 3 = delete, 4 = backup, 5 = restore. */
+bool ui_controller(const ws_storage_t *dev, const ws_installed_t *item);
 int  ui_installed_detail(const ws_installed_t *item, bool desktop);
 
 /* Games browser:

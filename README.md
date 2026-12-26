@@ -23,17 +23,17 @@ New to Wii Store? Read the **[Wii guide](docs/wii-guide.md)**.
 
 ## Downloads
 
-Install [Wii Store v0.7.1](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.1) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
+Install [Wii Store v0.8.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.8.0) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| Wii Menu channel | [WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Channel.wad) | Optional, after the Homebrew ZIP. Back up your NAND first, then follow the [channel steps](docs/wii-guide.md#wii-store-as-a-channel). |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| Wii Menu channel | [WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/Wii-Store-Channel.wad) | Optional, after the Homebrew ZIP. Back up your NAND first, then follow the [channel steps](docs/wii-guide.md#wii-store-as-a-channel). |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.1) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.8.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.8.0) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
@@ -139,7 +139,7 @@ Choose the drive, **Manage installed**, a title and **Play**. With no configurat
 
 If USB Loader GX or Nintendont is missing when you press **Play**, Wii Store offers to install it from Open Shop Channel and then starts the game, so you never have to open another app first. For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX, which boots the game straight away without showing its menu. GameCube games skip GX and boot directly in Nintendont. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
 
-**Manage installed → Online & USB Loader GX** shows the GX private server setting for a game or the global default. **Choose online server** switches that game to Wiimmfi, AltWFC, the DNS set on the console (no SSL) or off; **Same as USB Loader GX** goes back to the global preference. USB Loader GX applies the choice when the game starts, so the console's network settings stay untouched. **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
+**Manage installed → Controller, online & GX** shows the GX private server setting for a game or the global default. **Choose online server** switches that game to Wiimmfi, AltWFC, the DNS set on the console (no SSL) or off; **Same as USB Loader GX** goes back to the global preference. USB Loader GX applies the choice when the game starts, so the console's network settings stay untouched. **Choose controller** picks a Wii Remote or a [PS4 pad](docs/wii-guide.md#ps4-pads-experimental). **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
