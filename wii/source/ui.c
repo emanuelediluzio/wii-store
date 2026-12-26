@@ -322,6 +322,11 @@ static int menu(const char *title, const ws_storage_t *dev, const char **labels,
     }
 }
 
+int ui_choose(const char *title, const char **labels, int count, int selected)
+{
+    return menu(title, NULL, labels, count, selected, false);
+}
+
 int ui_select_offline(const ws_storage_t *dev, const char **labels, int count)
 {
     int k = menu("Choose a section", dev, labels, count, 0, false);
@@ -1145,8 +1150,12 @@ int ui_game_page(const ws_installed_t *item, bool disc)
         ws_stat_t *st = stats_get(item->id);
         int rating = st ? st->rating : 0;
         ws_button_t b = ui_poll_button();
-        bool on_play = hit(284, 300, 268, 52), on_rate = hit(284, 236, 268, 44);
+        bool mods = !gc && !disc; /* a copy of the game with a mod */
+        float play_w = mods ? 156 : 268;
+        bool on_play = hit(284, 300, play_w, 52), on_rate = hit(284, 236, 268, 44);
+        bool on_mods = mods && hit(450, 300, 102, 52);
         if (b == BTN_B || b == BTN_HOME || (b == BTN_A && hit(0, 421, 150, 59))) return 0;
+        if (mods && (b == BTN_PLUS || (b == BTN_A && on_mods))) return 11;
         if (b == BTN_A && (on_play || hit(470, 421, 170, 59) || !pointing())) return 6;
         if (b == BTN_1 || (b == BTN_A && (on_rate || hit(150, 421, 150, 59)))) {
             int r = ui_rate(item->name, rating);
@@ -1175,8 +1184,12 @@ int ui_game_page(const ws_installed_t *item, bool disc)
             stars(300, 248, 20, rating);
         else
             label(300, 247, 17, BLUE, "Rate this game", 230);
-        box(284, 300, 268, 52, 26, on_play ? 0x008adfff : BLUE);
-        center(418, 313, 21, WHITE, "Play", 240);
+        box(284, 300, play_w, 52, 26, on_play ? 0x008adfff : BLUE);
+        center(284 + play_w / 2, 313, 21, WHITE, "Play", play_w - 28);
+        if (mods) {
+            box(450, 300, 102, 52, 26, on_mods ? 0xcdeafcff : 0xe4f3fdff);
+            center(501, 314, 19, BLUE, "+ Mods", 90);
+        }
         foot();
         badge(36, 439, "B", "Back");
         badge(170, 439, "1", "Rate");

@@ -97,6 +97,7 @@ impl Player {
             }
         }
         dirs.push(home.join("From Wii"));
+        dirs.push(crate::mods::folder(home));
         dirs
     }
     fn scan(&mut self, roots: Vec<PathBuf>, home: &Path) {
@@ -109,15 +110,15 @@ impl Player {
         std::thread::spawn(move || {
             let mut games: Vec<_> = library::scan(&roots).games.into_values().collect();
             games.sort_by_key(|g| g.title.to_lowercase());
-            let ids: Vec<_> = games.iter().map(|g| g.id.clone()).collect();
+            let ids: Vec<_> = games.iter().map(|g| (g.id.clone(), g.cover_id().to_owned())).collect();
             if tx.send(games).is_err() {
                 return;
             }
-            for id in ids {
-                let p = dir.join(format!("{id}.png"));
+            for (id, cover) in ids {
+                let p = dir.join(format!("{cover}.png"));
                 let img = fs::read(&p)
                     .ok()
-                    .or_else(|| covers::fetch(&p, &id))
+                    .or_else(|| covers::fetch(&p, &cover))
                     .and_then(|b| image::load_from_memory(&b).ok())
                     .map(|im| {
                         let v = im.thumbnail(176, 240).to_rgba8();

@@ -175,10 +175,14 @@ impl Session {
             let Some((id, ext)) = file.split_once('.') else {
                 return req.respond(Response::empty(404));
             };
-            if !self.games.lock().unwrap().games.contains_key(id) || !matches!(ext, "png" | "rgb") {
+            let cover = self.games.lock().unwrap().games.get(id).map(|g| g.cover_id().to_owned());
+            let Some(cover) = cover.filter(|_| matches!(ext, "png" | "rgb")) else {
                 return req.respond(Response::empty(404));
-            }
-            return self.covers.serve(req, id, ext, query == "refresh=1");
+            };
+            return self.covers.serve(req, &cover, ext, query == "refresh=1");
+        }
+        if route.first() == Some(&"mods") {
+            return crate::mods::handle(self, req, &method, &route[1..], query);
         }
         if let ["incoming", platform, id, parts] = route {
             return crate::incoming::handle(self, req, platform, id, parts);

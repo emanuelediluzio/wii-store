@@ -50,6 +50,8 @@ pub struct Game {
     pub category: &'static str,
     pub size: u64,
     pub state: &'static str,
+    /// The game a modded copy was made from, or empty.
+    pub base: String,
     pub parts: Vec<Part>,
     #[serde(skip)]
     pub source: PathBuf,
@@ -139,6 +141,7 @@ pub(crate) fn inspect(path: &Path) -> Option<Game> {
         size: file.metadata().ok()?.len(),
         parts: vec![],
         state: "not_prepared",
+        base: crate::mods::made_from(path).unwrap_or_default(),
         cache: None,
         error: String::new(),
     };
@@ -149,6 +152,11 @@ pub(crate) fn inspect(path: &Path) -> Option<Game> {
 }
 
 impl Game {
+    /// Covers are filed under the original game.
+    pub fn cover_id(&self) -> &str {
+        if self.base.is_empty() { &self.id } else { &self.base }
+    }
+
     fn ready(&mut self, path: &Path) -> io::Result<()> {
         const LIMIT: u64 = 0xffff8000;
         let mut parts = vec![];

@@ -3,13 +3,16 @@ mod avatars;
 mod browse;
 mod catalog;
 mod covers;
+mod disc;
 mod friends;
 mod home;
 mod incoming;
 mod library;
+mod mods;
 mod pair;
 mod player;
 mod preview;
+mod riivolution;
 mod server;
 mod shop;
 mod stats;
@@ -95,6 +98,10 @@ impl App {
         } else {
             None
         };
+        let made = mods::folder(&self.home);
+        if made.is_dir() && !shared.contains(&made) {
+            shared.push(made);
+        }
         let games = library::scan(&shared);
         let session = Session {
             inbox,

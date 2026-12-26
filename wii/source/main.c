@@ -16,6 +16,7 @@
 #include "install.h"
 #include "ui.h"
 #include "saves.h"
+#include "mods.h"
 #include "artwork.h"
 #include <strings.h>
 #include "play.h"
@@ -624,6 +625,8 @@ static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t 
     }
 }
 
+static ws_storage_t *drives; /* SD and USB */
+
 /* What happens when a game or app is chosen in My games or the Games Shop. */
 static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t cur)
 {
@@ -647,7 +650,7 @@ static void open_item(const ws_config_t *cfg, ws_storage_t *dev, ws_installed_t 
     }
     int act = 10;
     if (cur.id[0]) {
-        act = ui_game_page(&cur, false);
+        while ((act = ui_game_page(&cur, false)) == 11) run_mods(cfg, drives, dev, &cur);
         if (!act) return;
     }
     if (act == 10) act = ui_installed_detail(&cur, cfg->desktop);
@@ -893,6 +896,7 @@ int main(int argc, char **argv)
     ui_splash("Checking SD and USB", 70, 110);
 
     ws_storage_t devs[DEV_COUNT];
+    drives = devs;
     if (storage_init(devs, !strcmp(self_root, "usb:/")) == 0) {
         ui_message("No FAT32 SD card or USB drive found.\n%s\nIOS%d v%d, AHB %s\n%s %s", storage_report,
                    IOS_GetVersion(), IOS_GetRevision(), *(volatile u32 *)0xCD800064 == 0xFFFFFFFF ? "open" : "closed",

@@ -236,10 +236,19 @@ static bool find_icon(const char *id, u16 *dst)
    fronts. Pictures of other loaders come before the network. */
 static bool find_cover(const char *id, u16 *dst)
 {
+    const char *own = id;
+    char base[7] = "";
     static const char *const local[2][3] = {{"images/full/", "wiiflow/boxcovers/", NULL},
                                             {"images/", "images/2D/", "wiiflow/covers/"}};
     static const char *const remote[2] = {"coverfull", "cover"};
     char path[160];
+    /* A copy with a mod shows the cover of its original. */
+    snprintf(path, sizeof path, "%s/%s.base", dir, id);
+    FILE *note = fopen(path, "rb");
+    if (note) {
+        if (fread(base, 1, 6, note) == 6) id = base;
+        fclose(note);
+    }
     bool ok = false, sure = true; /* sure: no better cover was missed for lack of an answer */
     for (int kind = 0; kind < 2 && !ok && running; kind++) {
         for (int i = 0; i < 3 && local[kind][i] && !ok; i++) {
@@ -268,10 +277,10 @@ static bool find_cover(const char *id, u16 *dst)
         if (ok && kind == 0) sure = true;
     }
     if (!running && !ok) return false;
-    if (ok && sure) keep(id, dst);
+    if (ok && sure) keep(own, dst);
     if (!ok && sure) {
         /* No cover anywhere: remember, so it is not looked for ahead of time again. */
-        snprintf(path, sizeof path, "%s/%s.none", dir, id);
+        snprintf(path, sizeof path, "%s/%s.none", dir, own);
         FILE *f = fopen(path, "wb");
         if (f) fclose(f);
     }
