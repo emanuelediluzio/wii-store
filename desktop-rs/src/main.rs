@@ -390,7 +390,9 @@ impl App {
             if count == 0 {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.;
-                    folder_hero(ui);
+                    if ui.ctx().screen_rect().height() >= 760. {
+                        folder_hero(ui);
+                    }
                     ui.label(bold("Share your library", 29.));
                     ui.colored_label(
                         MUTED,

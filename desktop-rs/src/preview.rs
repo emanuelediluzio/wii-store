@@ -510,9 +510,16 @@ impl Preview {
                     }
                     ui.add_space(3.);
                     ui.add(egui::Label::new(theme::bold(&c.title, 16.).color(INK)).truncate());
-                    ui.add(
-                        egui::Label::new(RichText::new(c.meta()).color(BLUE).size(13.)).truncate(),
-                    );
+                    let mut meta = c.meta();
+                    if self.tab == 1 && ui.available_width() < 166. {
+                        meta = meta
+                            .split('·')
+                            .take(2)
+                            .map(str::trim)
+                            .collect::<Vec<_>>()
+                            .join("  ·  ");
+                    }
+                    ui.add(egui::Label::new(RichText::new(meta).color(BLUE).size(13.)).truncate());
                 });
             })
             .response

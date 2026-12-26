@@ -920,12 +920,12 @@ int main(int argc, char **argv)
         ws_storage_t *dev = &devs[d];
         if (!online || cfg.desktop) {
             const char *opts[] = {"Roms Games Shop", "Open Shop Channel", "My games", "Friends",
-                                  cfg.server[0] ? "Shared folders" : "Connect a computer", "Storage"};
+                                  cfg.server[0] ? "Shared folders" : "Connect PC", "Storage"};
             int k;
             bool paired = false;
             static int home_sel = 0;
             for (;;) {
-                opts[4] = cfg.server[0] ? "Shared folders" : "Connect a computer";
+                opts[4] = cfg.server[0] ? "Shared folders" : "Connect PC";
                 home_start(&cfg, dev);
                 k = ui_home(dev, opts, &home, &home_sel);
                 home_pause();
