@@ -618,6 +618,8 @@ static bool load_library(ws_storage_t *dev, const char *section, ws_installed_t 
         }
         *out = items;
         *out_count = count;
+        covers_open(dev->root);
+        covers_prepare(items, count);
         return true;
     }
 }
@@ -1004,6 +1006,7 @@ out:
     for (int i = 0; bg_busy && i < 300; i++) VIDEO_WaitVSync();
     music_stop();
     artwork_shutdown();
+    covers_close();
     storage_shutdown();
     return 0;
 }

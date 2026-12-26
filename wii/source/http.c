@@ -16,13 +16,17 @@
 #endif
 
 /* A stalled server must never freeze the Wii: wait at most this long for data. */
-static s32 recv_wait(s32 sock, void *buf, s32 len, int ms)
+static s32 recv_wait_go(s32 sock, void *buf, s32 len, int ms, volatile bool *go)
 {
     struct pollsd p = {.socket = sock, .events = POLLIN, .revents = 0};
-    s32 ready = net_poll(&p, 1, ms);
+    s32 ready = 0;
+    if (!go) ready = net_poll(&p, 1, ms);
+    for (int left = ms; go && *go && !ready && left > 0; left -= 200) ready = net_poll(&p, 1, 200);
     if (ready <= 0) return -1;
     return net_recv(sock, buf, len, 0);
 }
+
+static s32 recv_wait(s32 sock, void *buf, s32 len, int ms) { return recv_wait_go(sock, buf, len, ms, NULL); }
 
 /* Requests from the home screen's background thread and from the main thread take turns. */
 static mutex_t http_lock = LWP_MUTEX_NULL;
@@ -214,12 +218,12 @@ static int send_all(int sock, const char *buf, size_t len)
 
 static int read_headers(int sock, char *hdr, size_t hdr_sz,
                         char **body_start, size_t *body_init_len,
-                        int *status, int64_t *content_length)
+                        int *status, int64_t *content_length, volatile bool *go)
 {
     size_t used = 0;
     char *sep = NULL;
     while (used < hdr_sz - 1) {
-        s32 n = recv_wait(sock, hdr + used, (s32)(hdr_sz - 1 - used), 15000);
+        s32 n = recv_wait_go(sock, hdr + used, (s32)(hdr_sz - 1 - used), 15000, go);
         if (n < 0) return -1;
         if (n == 0) break;
         used += (size_t)n;
@@ -252,8 +256,9 @@ static int read_headers(int sock, char *hdr, size_t hdr_sz,
     return 0;
 }
 
-static int http_request(const char *method, const char *url, const char *req_body,
-                        http_response_t *out)
+/* ip: the host's address when already known, or 0 to look it up. */
+static int http_request_go(const char *method, const char *url, const char *req_body,
+                           http_response_t *out, u32 ip, volatile bool *go)
 {
     memset(out, 0, sizeof(*out));
     char host[128], path[768];
@@ -261,7 +266,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     if (parse_url(url, host, sizeof(host), &port, path, sizeof(path)) != 0)
         return -1;
 
-    int sock = connect_host(host, port);
+    int sock = ip ? connect_ip(ip, port) : connect_host(host, port);
     if (sock < 0) return -1;
 
     size_t rlen = req_body ? strlen(req_body) : 0;
@@ -293,7 +298,7 @@ static int http_request(const char *method, const char *url, const char *req_bod
     size_t init_len = 0;
     int64_t content_len = -1;
     if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len,
-                     &out->status, &content_len) != 0) {
+                     &out->status, &content_len, go) != 0) {
         http_error = 4;
         free(hdr);
         net_close(sock);
@@ -316,13 +321,17 @@ static int http_request(const char *method, const char *url, const char *req_bod
 
     while (content_len < 0 || (int64_t)total < content_len) {
         if (total > 8388608) { free(body); net_close(sock); return -1; }
-        if (total + 4096 + 1 > cap) {
+        if (go && !*go) { free(body); net_close(sock); return -1; }
+        /* A known length already fits the buffer. */
+        size_t want = content_len >= 0 ? (size_t)content_len - total : 4096;
+        if (want > 8192) want = 8192;
+        if (total + want + 1 > cap) {
             cap = cap * 2 + 4096;
             char *nb = realloc(body, cap);
             if (!nb) { free(body); net_close(sock); return -1; }
             body = nb;
         }
-        s32 n = recv_wait(sock, body + total, 4096, 15000);
+        s32 n = recv_wait_go(sock, body + total, (s32)want, 15000, go);
         if (n < 0) { free(body); net_close(sock); return -1; }
         if (n == 0) break;
         total += (size_t)n;
@@ -335,6 +344,36 @@ static int http_request(const char *method, const char *url, const char *req_bod
     out->body = body;
     out->body_len = total;
     return 0;
+}
+
+static int http_request(const char *method, const char *url, const char *req_body, http_response_t *out)
+{
+    return http_request_go(method, url, req_body, out, 0, NULL);
+}
+
+int http_get_aside(const char *url, http_response_t *out, volatile bool *go)
+{
+    static char known[128];
+    static u32 known_ip;
+    char host[128], path[768];
+    uint16_t port;
+    memset(out, 0, sizeof *out);
+    if (parse_url(url, host, sizeof host, &port, path, sizeof path) != 0) return -1;
+    /* Name lookups share buffers inside libogc: one at a time, and only once per host. */
+    lock();
+    if (!known_ip || strcmp(known, host)) {
+        struct in_addr addr = {0};
+        if (!inet_aton(host, &addr)) {
+            struct hostent *he = net_gethostbyname(host);
+            if (he && he->h_addr_list && he->h_addr_list[0]) memcpy(&addr, he->h_addr_list[0], sizeof addr);
+            else addr.s_addr = resolve(host);
+        }
+        known_ip = addr.s_addr;
+        snprintf(known, sizeof known, "%s", host);
+    }
+    u32 ip = known_ip;
+    unlock();
+    return ip ? http_request_go("GET", url, NULL, out, ip, go) : -1;
 }
 
 static int locked_request(const char *method, const char *url, const char *body, http_response_t *out)
@@ -419,7 +458,7 @@ static int download_unlocked(const char *url, const char *dest_path, uint64_t of
     size_t init_len = 0;
     int status = 0;
     int64_t content_len = -1;
-    if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len, &status, &content_len) != 0 ||
+    if (read_headers(sock, hdr, HDR_BUF, &init_body, &init_len, &status, &content_len, NULL) != 0 ||
         (status != 200 && status != 206) || (status == 206 && !offset) ||
         content_len < 0 || (uint64_t)content_len < init_len ||
         (total && (uint64_t)content_len != total - (status == 206 ? offset : 0))) {
@@ -487,7 +526,7 @@ int http_upload(const char *url, const char *file, size_t size)
     size_t initial;
     int status;
     int64_t length;
-    if (!read_headers(sock, buf, HDR_BUF, &body, &initial, &status, &length)
+    if (!read_headers(sock, buf, HDR_BUF, &body, &initial, &status, &length, NULL)
         && status == 201) rc = 0;
 end:
     if (sock >= 0) net_close(sock);
@@ -537,7 +576,7 @@ int http_send_disc(const char *url,char paths[][288],const uint64_t *sizes,int c
     size_t initial;
     int status;
     int64_t length;
-    if(!read_headers(sock,buf,HDR_BUF,&body,&initial,&status,&length)&&status==201)result=0;
+    if(!read_headers(sock,buf,HDR_BUF,&body,&initial,&status,&length,NULL)&&status==201)result=0;
 end:
     if(f)fclose(f);
     free(buf);
