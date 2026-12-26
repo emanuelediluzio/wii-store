@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wii Store: your Wii games on one shelf</title>
+<meta name="description" content="A free, open source library for the Wii: box covers, mods, homebrew and friends, from the Homebrew Channel or its own channel.">
+<meta property="og:title" content="Wii Store">
+<meta property="og:description" content="Your Wii games on one shelf, with mods, homebrew and friends.">
+<meta property="og:image" content="https://emanuelediluzio.github.io/wii-store/img/wii-games.jpg">
+<link rel="icon" href="img/logo.svg">
+<style>
+@font-face{font-family:Nunito;src:url(img/nunito-550.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:Nunito;src:url(img/nunito-800.ttf);font-weight:700 800;font-display:swap}
+:root{--ink:#143458;--muted:#466787;--blue:#006bc8;--aqua:#00bcec;--line:#cfe6f5}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:18px/1.55 Nunito,ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:var(--ink);background:linear-gradient(#f3fbff,#d5effc 900px,#eef9ff 1800px)}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--aqua);outline-offset:3px;border-radius:8px}
+header,main,footer{max-width:1120px;margin:auto;padding-inline:max(20px,4vw)}
+header{display:flex;align-items:center;gap:12px;padding-block:20px;flex-wrap:wrap}
+header img{width:36px;height:36px}
+header b{font-size:24px;font-weight:800}
+nav{margin-left:auto;display:flex;gap:20px;flex-wrap:wrap}
+nav a{color:var(--muted);text-decoration:none;font-weight:700}
+nav a:hover{color:var(--blue)}
+h1,h2,h3{line-height:1.12;text-wrap:balance;font-weight:800;margin:0}
+h1{font-size:clamp(38px,6.4vw,68px);letter-spacing:-.02em;max-width:13ch}
+h2{font-size:clamp(28px,4vw,42px);letter-spacing:-.01em}
+h3{font-size:21px}
+p{margin:12px 0 0;max-width:60ch;color:var(--muted)}
+.hero{padding-block:clamp(28px,6vw,72px) 0}
+.hero p{font-size:20px}
+.go{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 44px}
+.btn{display:inline-block;padding:13px 26px;border-radius:99px;font-weight:800;text-decoration:none;background:var(--blue);color:#fff}
+.btn:hover{background:#0059a8}
+.btn.soft{background:#fff;color:var(--blue);box-shadow:inset 0 0 0 2px var(--line)}
+.btn.soft:hover{box-shadow:inset 0 0 0 2px var(--aqua)}
+.tv{display:block;width:100%;height:auto;border-radius:22px;border:5px solid #fff;box-shadow:0 0 0 3px var(--aqua),0 22px 50px #2d6d9a33}
+.row{display:grid;grid-template-columns:5fr 7fr;gap:clamp(24px,5vw,64px);align-items:center;margin-top:clamp(64px,10vw,120px)}
+.row.flip{grid-template-columns:7fr 5fr}
+.row.flip>div{order:2}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:28px}
+.pair .tv,.row .tv{box-shadow:0 0 0 1px var(--line),0 16px 36px #2d6d9a26}
+section{margin-top:clamp(64px,10vw,120px)}
+table{width:100%;border-collapse:collapse;margin-top:24px;background:#fff;border-radius:18px;overflow:hidden}
+td{padding:15px 20px;border-top:1px solid var(--line);vertical-align:top}
+tr:first-child td{border:0}
+td:first-child{font-weight:800;white-space:nowrap}
+td:last-child{color:var(--muted)}
+ol{padding-left:1.3em;max-width:62ch}
+li{margin-top:10px}
+li::marker{color:var(--blue);font-weight:800}
+code{font-size:.9em;background:#fff;padding:2px 7px;border-radius:7px}
+footer{margin-top:90px;padding-block:28px 48px;border-top:1px solid var(--line);font-size:15px}
+footer p{max-width:80ch}
+@media(max-width:760px){.row,.row.flip,.pair{grid-template-columns:minmax(0,1fr)}.row.flip>div{order:0}nav{margin-left:0;width:100%}td{display:block;padding:12px 18px 0;border:0}td:last-child{padding:2px 18px 14px;border-bottom:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <img src="img/logo.svg" alt=""><b>Wii Store</b>
+  <nav><a href="#mods">Mods</a><a href="#download">Download</a><a href="https://github.com/emanuelediluzio/wii-store/blob/main/docs/wii-guide.md">Guide</a><a href="https://github.com/emanuelediluzio/wii-store">GitHub</a></nav>
+</header>
+<main>
+  <div class="hero">
+    <h1>Your Wii games on one shelf.</h1>
+    <p>Wii Store shows the games you own as real boxes, starts them in one click and keeps track of how long you played. Free, open source, and at home on the Wii Menu.</p>
+    <div class="go"><a class="btn" href="#download">Download</a><a class="btn soft" href="#start">How to install</a></div>
+    <img class="tv" src="img/wii-games.jpg" width="1120" height="796" alt="My games on the Wii: a 3D shelf of boxes with play time and ratings">
+  </div>
+
+  <div class="row">
+    <div><h2>Back in the game in one click</h2><p>The home screen remembers what you played last. The disc in the drive, the games on your SD card or USB drive and your homebrew are all one step away.</p></div>
+    <img class="tv" loading="lazy" src="img/home.jpg" width="1120" height="796" alt="Home screen with Continue playing and six sections">
+  </div>
+
+  <div class="row flip" id="mods">
+    <div><h2>Add a mod, keep the original</h2><p>Open a game, press <b>+ Mods</b> and pick one from the open RiftWii index. The computer app builds a second copy with the mod inside, so it starts like any other game from an SD card or a USB drive.</p><p>Your own Riivolution ZIPs work too. A few mods cannot be turned into a copy, and Wii Store tells you when that happens.</p></div>
+    <img class="tv" loading="lazy" src="img/wii-mods.jpg" width="1120" height="796" alt="List of mods for New Super Mario Bros. Wii">
+  </div>
+
+  <div class="row">
+    <div><h2>All of Open Shop Channel</h2><p>Hundreds of free homebrew games and apps, with icons and categories, installed straight from the Wii. No computer needed.</p></div>
+    <img class="tv" loading="lazy" src="img/wii-open-shop.jpg" width="1120" height="796" alt="Homebrew apps listed with icons and categories">
+  </div>
+
+  <section>
+    <h2>Friends are back</h2>
+    <p>Swap friend codes, see who is online and what they are playing, chat, and send game invitations.</p>
+    <div class="pair">
+      <img class="tv" loading="lazy" src="img/wii-friends.jpg" width="1120" height="796" alt="Friends list with status messages">
+      <img class="tv" loading="lazy" src="img/wii-chat.jpg" width="1120" height="796" alt="Room chat with a game invitation">
+    </div>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <p>The Wii app is all you need. The computer app adds mods, shared folders and Remote Play.</p>
+    <table>
+      <tr><td><a href="https://github.com/emanuelediluzio/wii-store/releases/latest/download/Wii-Store-Homebrew.zip">Wii</a></td><td>ZIP for the Homebrew Channel</td></tr>
+      <tr><td><a href="https://github.com/emanuelediluzio/wii-store/releases/latest/download/Wii-Store-Channel.wad">Wii Menu channel</a></td><td>Optional WAD. Back up your NAND first</td></tr>
+      <tr><td><a href="https://github.com/emanuelediluzio/wii-store/releases/latest/download/Wii-Store-macOS-arm64.dmg">macOS</a></td><td>Apple silicon, not notarized</td></tr>
+      <tr><td><a href="https://github.com/emanuelediluzio/wii-store/releases/latest/download/Wii-Store-Windows-x86_64.exe">Windows</a></td><td>64-bit</td></tr>
+      <tr><td><a href="https://github.com/emanuelediluzio/wii-store/releases/latest/download/Wii-Store-Linux-x86_64.tar.gz">Linux</a></td><td>64-bit</td></tr>
+    </table>
+  </section>
+
+  <section id="start">
+    <h2>Install it on the Wii</h2>
+    <ol>
+      <li>You need a Wii with the Homebrew Channel, and an SD card or USB drive formatted as FAT32.</li>
+      <li>Extract the ZIP and copy its <code>apps</code> folder to the root of the card or drive.</li>
+      <li>Open Wii Store from the Homebrew Channel and choose where your games are.</li>
+      <li>Press Play. If USB Loader GX or Nintendont is missing, Wii Store offers to install it.</li>
+    </ol>
+  </section>
+</main>
+<footer>
+  <p>Wii Store contains no games: use your own discs and backups. MIT license. Mods belong to their authors. Covers come from GameTDB, homebrew from Open Shop Channel.</p>
+  <p>Not affiliated with Nintendo. Wii and the games shown are trademarks of their owners.</p>
+</footer>
+</body>
+</html>

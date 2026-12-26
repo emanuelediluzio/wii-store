@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 104" width="104" height="104" role="img" aria-label="Wii Store">
+  <g fill="#006bc8">
+    <rect width="48" height="48" rx="16"/>
+    <rect x="56" width="48" height="48" rx="16" fill="#00bcec"/>
+    <rect y="56" width="48" height="48" rx="16"/>
+    <rect x="56" y="56" width="48" height="48" rx="16"/>
+  </g>
+</svg>
