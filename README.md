@@ -6,10 +6,10 @@
 Wii Store runs on the Wii by itself, from the Homebrew Channel or as a channel on the Wii Menu:
 
 - **Home**: *Continue playing* starts your last game in one click; a Friends bar shows who is online, what they play and new messages; **Update available** updates Wii Store from the Wii itself.
-- **Games Shop**: browse the Wii and GameCube catalog through a paired computer, install homebrew directly from Open Shop Channel, or open the disc and games on your drive.
+- **Roms Games Shop** lets you download Wii and GameCube games through a paired computer. Choose a title on the Wii and confirm the installation on SD or USB.
 - **My games**: a 3D shelf of box covers, with the disc in the drive first. Rate each game and see how often and how long you played it.
 - **Mods**: press **+ Mods** on a Wii game's page and choose one. The computer app builds a copy of the game with it, saved on SD or USB; the original is never changed. [How it works](#mods).
-- **Open Shop Channel**: every homebrew app, with icons, installed straight to SD or USB.
+- **Open Shop Channel** downloads homebrew apps and games directly on the Wii without a computer.
 - **Friends**: friend codes that work anywhere, a profile page, unique nicknames, group and private chat, game invitations and "now playing". Wii-hosted rooms on the same Wi-Fi need no Internet.
 - **Channel**: an optional Wii Menu channel with its own banner and animation. With it, leaving a Wii game brings you back to Wii Store.
 
@@ -44,8 +44,8 @@ These builds lack a publisher certificate. The Mac app is ad hoc signed and has 
 | Windows x64 · Receive game backups | Linux x64 · Enable the catalog |
 | --- | --- |
 | ![Windows with two sample folders and incoming backups enabled](assets/screenshots/windows.png) | ![Linux with the shop enabled and two shared folders](assets/screenshots/linux.png) |
-| **macOS · Choose folders** | **macOS · Check indexed games** |
-| ![Games folder selected on Mac](assets/screenshots/mac-folders.jpg) | ![Six sample games indexed on Mac](assets/screenshots/mac-library.jpg) |
+| **macOS · Choose folders** | **macOS · My games** |
+| ![Folder selection on Mac](assets/screenshots/mac-sharing.jpg) | ![Dolphin controls and library filters](assets/screenshots/mac-my-games.jpg) |
 | **macOS · Browse the catalog** | **macOS · Explore homebrew** |
 | ![Wii covers and search filters on Mac](assets/screenshots/mac-shop.jpg) | ![Open Shop Channel apps on Mac](assets/screenshots/mac-homebrew.jpg) |
 
@@ -57,9 +57,9 @@ The desktop screenshots use sample folders and example addresses. Windows, Linux
 
 | Home | Game page |
 | --- | --- |
-| ![Home with Continue playing, the six sections and Friends](assets/screenshots/home.jpg) | ![Mario Kart Wii with cover, play time, rating and Play](assets/screenshots/wii-game-page.jpg) |
-| **Games Shop** | **Open Shop Channel** |
-| ![Covers of the games on the drive](assets/screenshots/wii-games-shop.jpg) | ![Homebrew apps with icons and categories](assets/screenshots/wii-open-shop.jpg) |
+| ![Home with two download tiles, library tools and Friends](assets/screenshots/home.jpg) | ![Mario Kart Wii with cover, play time, rating and Play](assets/screenshots/wii-game-page.jpg) |
+| **Roms Games Shop** | **Open Shop Channel** |
+| ![Wii game catalog](assets/screenshots/shop-wii.jpg) | ![Homebrew apps with icons and categories](assets/screenshots/wii-open-shop.jpg) |
 | **Install homebrew** | **Choose SD or USB** |
 | ![App details with download size and free space](assets/screenshots/wii-open-shop-app.jpg) | ![SD and USB storage selection](assets/screenshots/storage.jpg) |
 | **Connect a computer** | **Add a mod to a game** |
@@ -89,7 +89,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 | Home screen | Search by full title |
 | --- | --- |
-| ![Wii Store home with the two consoles in Roms Games Shop](assets/screenshots/shop-home.jpg) | ![Typing Wii Play with the Wii keyboard](assets/screenshots/shop-keyboard.jpg) |
+| ![Roms Games Shop and Open Shop Channel on the Wii home screen](assets/screenshots/shop-home.jpg) | ![Typing Wii Play with the Wii keyboard](assets/screenshots/shop-keyboard.jpg) |
 | **Review a game** | **Browse Open Shop Channel** |
 | ![Wii Play metadata and free space](assets/screenshots/shop-detail.jpg) | ![Homebrew with app icons and categories](assets/screenshots/shop-homebrew.jpg) |
 | **Startup logo** | **Review free space** |
@@ -105,7 +105,7 @@ The computer and Wii must be able to reach each other on the same trusted networ
 
 On your computer, open **Roms Games Shop**, switch between **Wii** and **GameCube** and select **Download folder…**. The first shared folder is the default. Choose a cover to review the game and start a download. Restart sharing to index new files. Selecting a separate download folder does not share it with your Wii.
 
-To browse from the Wii, open **Shared folders** and choose **Turn on** beside **Roms Games Shop** before starting sharing. Choose a drive and open **Games Shop → Roms Games Shop** on the Wii. Pair the computer when prompted. Keep it running to fetch and prepare the game. The Wii writes the result to the selected drive. For direct downloads without a computer, select **Games Shop → Online homebrew games**. You can leave the shared folder list empty. Only download titles you have permission to use.
+To browse from the Wii, open **Shared folders** and choose **Turn on** beside **Roms Games Shop** before starting sharing. Choose a drive and open **Roms Games Shop** on the Wii. Pair the computer when prompted. Keep it running to fetch and prepare the game. The Wii writes the result to the selected drive. For direct downloads without a computer, select **Open Shop Channel**. You can leave the shared folder list empty. Only download titles you have permission to use.
 
 | Action | Wii Remote |
 | --- | --- |
@@ -121,7 +121,7 @@ Catalog metadata is matched by title and platform using [VG Sales](https://githu
 
 ### Homebrew and menu music
 
-Open **Homebrew** on the desktop to save a ZIP, or **Open Shop Channel** on Wii to install an app on the selected drive. The Wii list supports **1** for search and **Left / Right** for categories. Launch ELF-only apps from the Homebrew Channel.
+Open **Open Shop Channel** on the desktop to save a ZIP, or **Open Shop Channel** on Wii to install an app on the selected drive. The Wii list supports **1** for search and **Left / Right** for categories. Launch ELF-only apps from the Homebrew Channel.
 
 Moving between keys, selecting items and going back have distinct sound effects. Press **2** on the Wii home screen to toggle music for the current session. The [ACE Music V1 Flash](https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash) instrumental uses a 30.242-second loop with a one-second crossfade. It plays from memory without network access.
 
@@ -139,7 +139,7 @@ Choose the drive, **Manage installed**, a title and **Play**. With no configurat
 
 If USB Loader GX or Nintendont is missing when you press **Play**, Wii Store offers to install it from Open Shop Channel and then starts the game, so you never have to open another app first. For disc games on a console, install [USB Loader GX](https://github.com/wiidev/usbloadergx) separately in `sd:/apps/usbloader_gx/boot.dol` or on the selected USB drive under the same path. Wii Store passes the game ID to GX, which boots the game straight away without showing its menu. GameCube games skip GX and boot directly in Nintendont. Configure GX and any required console components first, including Nintendont for GameCube. The standard folders remain accessible through GX itself.
 
-**Manage installed → Controller, online & GX** shows the GX private server setting for a game or the global default. **Choose online server** switches that game to Wiimmfi, AltWFC, the DNS set on the console (no SSL) or off; **Same as USB Loader GX** goes back to the global preference. USB Loader GX applies the choice when the game starts, so the console's network settings stay untouched. **Choose controller** picks a Wii Remote or a [PS4 pad](docs/wii-guide.md#ps4-pads-experimental). **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
+**My games → 2 More → Controller, online & GX** shows the GX private server setting for a game or the global default. **Choose online server** switches that game to Wiimmfi, AltWFC, the DNS set on the console (no SSL) or off; **Same as USB Loader GX** goes back to the global preference. USB Loader GX applies the choice when the game starts, so the console's network settings stay untouched. **Choose controller** picks a Wii Remote or a [PS4 pad](docs/wii-guide.md#ps4-pads-experimental). **Open USB Loader GX** opens the loader for other settings. Multiplayer has not been tested on hardware. Compatibility depends on the game, GX configuration and service availability. Wii Store relies on GX for online play.
 
 **Tested in Dolphin 2609b on macOS.** The full-title search for `WII PLAY` returned Wii Play and Wii Play: Motion. An 8 MiB synthetic GameCube image transferred from a shared folder to the virtual FAT32 SD as `games/GC Transfer Test [GZZE99]/game.iso` and matched the source byte for byte. This checks file handling only. Wii-Tac-Toe launched through Play. The Wii Play download resumed from a partial archive and NKit 3.2.4 converted it to a 96 MiB WBFS. The copy on the virtual FAT32 SD matched the computer’s SHA-256 digest and booted when opened directly in Dolphin. GX r1283 failed during initialization even when opened separately, so Wii Store skips GX in Dolphin. Physical USB storage and console quick boot remain unverified.
 
@@ -200,7 +200,7 @@ The computer that shares the library also hosts a small Friends room. Everyone t
 | --- | --- |
 | ![Room chat on the Mac with a game invitation](assets/screenshots/desktop-friends.jpg) | ![Room chat on the Wii](assets/screenshots/wii-chat.jpg) |
 | ![Private chat on the Mac](assets/screenshots/desktop-dm.jpg) | ![Private chat on the Wii](assets/screenshots/wii-dm.jpg) |
-| ![Profile with pixel avatars on the Mac](assets/screenshots/desktop-profile.jpg) | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
+| ![Choose between a local room and Friends everywhere](assets/screenshots/mac-friends.jpg) | ![Friends list on the Wii](assets/screenshots/wii-friends.jpg) |
 | | ![Choosing a picture on the Wii](assets/screenshots/wii-avatar.jpg) |
 
 Tested in Dolphin 2609b with the Mac app hosting the room and three simulated friends: the Wii joined with a nickname typed on the Wii keyboard, read the Room and an invitation, opened a private chat, received a private message and answered it, and changed its picture; the desktop showed the same Room, private threads, unread counts and avatars. A third member never received the private messages.

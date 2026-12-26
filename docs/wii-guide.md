@@ -40,7 +40,9 @@ Every screen lists its buttons at the bottom.
 After you choose the SD card or the USB drive you get the home screen:
 
 - **Continue playing**: the game you played last, with its cover, play count and time. Select it and press **A** to start it straight away.
-- Six tiles: **Games Shop**, **My games**, **Open Shop Channel**, **Friends**, **Connect a computer** and **Storage**.
+- The two large tiles open **Roms Games Shop** for Wii and GameCube downloads and **Open Shop Channel** for homebrew.
+- Below them, **My games** opens your disc and installed titles. **Connect PC** becomes **Shared folders** after pairing. **Friends** opens chat and **Storage** lets you switch drives.
+- Press **1** to change the music or sound effects.
 - The **Friends** bar: how many friends are online and what they are playing (*Luigi is playing Mario Kart Wii*). When a message or a game invitation arrives it shows **New message** with the number of unread messages. Select the bar to open Friends.
 - **Update available**, when there is a new Wii Store.
 - **2** opens your profile.
@@ -55,12 +57,9 @@ Your picture, nickname, a line about you and your friend code, on one page. Sele
 
 Big keys in the QWERTY layout, digits on top, a wide space bar. **Shift** gives capitals (the first letter starts as a capital), **#+=** or **1** switches to symbols such as `@`, **B** deletes, **+** confirms, the house icon cancels.
 
-### Games Shop
+### Roms Games Shop
 
-- **Roms Games Shop** opens the Wii and GameCube catalog. On the computer, enable **Roms Games Shop** under **Shared folders** and start sharing. Pair when prompted. Press **2** for filters, select a console and press **+** to apply. Keep the computer running while it prepares the download for your selected drive. Only install titles you have permission to use.
-- **Online homebrew games** installs games directly from [Open Shop Channel](https://oscwii.org/). Select a game with **A**, confirm installation, then open **My games** to play.
-- **Disc and installed games** opens your local collection.
-- **Shared folders** lets you browse the folders selected on the paired computer.
+**Roms Games Shop** opens the Wii and GameCube catalog. On the computer, enable **Roms Games Shop** under **Shared folders** and start sharing. Pair when prompted. Press **2** for filters, select a console and press **+** to apply. Keep the computer running while it prepares the download for your selected drive. Only install titles you have permission to use.
 
 ### My games
 
@@ -76,6 +75,14 @@ Select a game to open its page:
   - A Wii disc starts from the Wii Menu, or from USB Loader GX for online play.
 
 How to copy your own discs to the drive is explained in the [USB Loader GX guide](https://wii.hacks.guide/usbloadergx).
+
+### Playing online with a Dolphin user
+
+1. On the Wii, select an installed Wii game in **My games**, press **2 More** and choose **Controller, online & GX → Choose online server**. Select the service supported by that title, for example Wiimmfi. This saves the setting in USB Loader GX for that game.
+2. On the computer, prepare Dolphin and your own game for the same service. Wii Store launches Dolphin with its own settings. The Wii server choice stays on the Wii.
+3. Exchange the game's friend codes in a private chat, start the game on both systems and join the same in-game room. A Wii Store friend code is only for chat.
+
+Server selection was checked in Dolphin using a test image. A physical Wii and Dolphin match has not been verified.
 
 ### Open Shop Channel
 
@@ -106,8 +113,8 @@ In every room:
 Optional. The Wii Store app for Windows, macOS or Linux shares the folders where you keep your own games and installs them on the Wii over the network.
 
 1. Open the app on the computer and start sharing.
-2. It shows a line such as `On the Wii open Connect a computer and type 192.168.1.10 code 123456`.
-3. On the Wii choose **Connect a computer**, type the address and the code.
+2. It shows a line such as `On the Wii open Connect PC and type 192.168.1.10 code 123456`.
+3. On the Wii choose **Connect PC**, type the address and the code.
 
 The Wii saves `apps/wii-store/config.ini` and finds the computer by itself from then on. After five wrong codes the computer picks a new code.
 

@@ -221,41 +221,49 @@ impl Player {
                     }
                 });
             });
-        egui::ScrollArea::vertical().id_salt("library-content").auto_shrink([false,false]).show(ui,|ui|{
-        theme::panel().inner_margin(egui::Margin::symmetric(20,12)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing=egui::vec2(12., 8.);
-            ui.spacing_mut().interact_size.y=34.;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(theme::bold("Menu music", 16.).color(theme::INK));
-            if ui.button("Wii Store").clicked() {
-                self.status = self
-                    .play(None)
-                    .err()
-                    .map(|e| e.to_string())
-                    .unwrap_or_default();
-            }
-            if ui.button("MP3 / WAV…").clicked() {
-                if let Some(p) = rfd::FileDialog::new()
-                    .add_filter("Audio", &["wav", "mp3"])
-                    .pick_file()
-                {
-                    self.status = self
-                        .play(Some(p))
-                        .err()
-                        .map(|e| e.to_string())
-                        .unwrap_or_default();
-                }
-            }
-            if ui.button("Off").clicked() {
-                self.playing = None;
-            }
-            ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false));
-            if let Some((_, sink)) = &self.playing {
-                sink.set_volume(self.volume);
-            }
-        });
-        });
+        egui::ScrollArea::vertical()
+            .id_salt("library-content")
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.library_content(ui, home));
+    }
+
+    fn library_content(&mut self, ui: &mut Ui, home: &Path) {
+        theme::panel()
+            .inner_margin(egui::Margin::symmetric(20, 12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = egui::vec2(12., 8.);
+                ui.spacing_mut().interact_size.y = 34.;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(theme::bold("Menu music", 16.).color(theme::INK));
+                    if ui.button("Wii Store").clicked() {
+                        self.status = self
+                            .play(None)
+                            .err()
+                            .map(|e| e.to_string())
+                            .unwrap_or_default();
+                    }
+                    if ui.button("MP3 / WAV…").clicked() {
+                        if let Some(p) = rfd::FileDialog::new()
+                            .add_filter("Audio", &["wav", "mp3"])
+                            .pick_file()
+                        {
+                            self.status = self
+                                .play(Some(p))
+                                .err()
+                                .map(|e| e.to_string())
+                                .unwrap_or_default();
+                        }
+                    }
+                    if ui.button("Off").clicked() {
+                        self.playing = None;
+                    }
+                    ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false));
+                    if let Some((_, sink)) = &self.playing {
+                        sink.set_volume(self.volume);
+                    }
+                });
+            });
         if self.scan.is_some() || self.art.is_some() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(150));
@@ -400,7 +408,6 @@ impl Player {
         if let Some(g) = selected {
             self.start(&g.source.clone(), Some(&g))
         }
-        });
     }
     fn game_detail(&mut self, ui: &mut Ui, g: &library::Game, home: &Path) {
         if ui.button("‹   Back to My games").clicked() {
