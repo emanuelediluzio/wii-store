@@ -281,11 +281,11 @@ void background(const char *title, const ws_storage_t *dev)
     }
     if (dev) {
         char disk[48];
-        snprintf(disk, sizeof disk, "%s   %.1f GiB free", dev->id == DEV_SD ? "SD" : "USB",
+        snprintf(disk, sizeof disk, "%s  %.1f GiB free", dev->id == DEV_SD ? "SD" : "USB",
                  dev->free_bytes / 1073741824.);
         box(452, 19, 162, 30, 15, 0xeaf5fdff);
         box(464, 30, 8, 8, 4, 0x11ba84ff);
-        center(540, 25, 15, MUTED, disk, 130);
+        center(541, 25, 15, MUTED, disk, 138);
     }
 }
 

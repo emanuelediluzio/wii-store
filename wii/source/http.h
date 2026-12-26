@@ -3,6 +3,7 @@
 /* Why the last request failed: 1 DNS, 2 socket, 3 connect, 4 headers, 5 body. */
 extern int http_error;
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -20,6 +21,8 @@ typedef int (*http_progress_cb)(uint64_t done, uint64_t total, void *user);
 
 int  http_init(void);                       /* net_init() con retry; 0 = ok */
 int  http_get(const char *url, http_response_t *out);
+/* Like http_get, but runs alongside other requests; gives up soon after *go turns false. */
+int  http_get_aside(const char *url, http_response_t *out, volatile bool *go);
 int  http_post(const char *url, const char *body, http_response_t *out);
 int  http_upload(const char *url, const char *file, size_t size);
 int  http_delete(const char *url, http_response_t *out);
