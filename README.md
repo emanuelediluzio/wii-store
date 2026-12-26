@@ -22,17 +22,17 @@ New to Wii Store? Read the **[Wii guide](docs/wii-guide.md)**.
 
 ## Downloads
 
-Install [Wii Store v0.7.0](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.0) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
+Install [Wii Store v0.7.1](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.1) on the Wii; the computer app is optional. Keep the files in `apps/wii-store/` when upgrading: they hold your profile, ratings and covers.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
-| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
-| Wii Menu channel | [WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Channel.wad) | Optional, after the Homebrew ZIP. Back up your NAND first, then follow the [channel steps](docs/wii-guide.md#wii-store-as-a-channel). |
-| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
-| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Windows-x86_64.exe) | Run the executable. |
-| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
+| Wii | [Homebrew ZIP](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Homebrew.zip) | Extract the `apps` folder to the root of your SD card or FAT32 USB drive. |
+| Wii Menu channel | [WAD](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Channel.wad) | Optional, after the Homebrew ZIP. Back up your NAND first, then follow the [channel steps](docs/wii-guide.md#wii-store-as-a-channel). |
+| macOS · Apple silicon | [DMG](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-macOS-arm64.dmg) | Open the disk image and copy Wii Store to Applications. |
+| Windows · x64 | [EXE](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Windows-x86_64.exe) | Run the executable. |
+| Linux · x64 | [TAR.GZ](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/Wii-Store-Linux-x86_64.tar.gz) | Extract the archive and run `./wii-store-pc`. |
 
-[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.0/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.0) · [Optional tools for archived games](#desktop-conversion-tools)
+[SHA-256 checksums](https://github.com/emanuelediluzio/wii-store/releases/download/v0.7.1/SHA256SUMS.txt) · [Release notes](https://github.com/emanuelediluzio/wii-store/releases/tag/v0.7.1) · [Optional tools for archived games](#desktop-conversion-tools)
 
 These builds lack a publisher certificate. The Mac app is ad hoc signed and has not been notarized.
 
