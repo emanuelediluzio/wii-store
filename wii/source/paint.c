@@ -399,6 +399,24 @@ static u32 shade(u32 c, float k)
     return r << 24 | g << 16 | b << 8 | (c & 255);
 }
 
+/* An upright strip on the side of a box at x, from depth z0 to z1. */
+static void side_strip(float x, float top, float bottom, float z0, float z1, u32 c)
+{
+    face(x, top, z0, x, top, z1, x, bottom, z1, x, bottom, z0, c);
+}
+
+/* The foot of a side mirrored on the floor, fading out. */
+static void mirror(float x, float y, float z0, float z1, float r, u32 c, float s0, float s1, float t)
+{
+    u32 glow = (c & 0xffffff00) | 0x58, none = c & 0xffffff00;
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    v3(x, y, z0, glow, s0, s1);
+    v3(x, y, z1, glow, s1, s1);
+    v3(x, y - r, z1, none, s1, t);
+    v3(x, y - r, z0, none, s0, t);
+    GX_End();
+}
+
 /* A game box centred at (sx, sy), turned by yaw degrees, with its floor reflection. */
 void scene_box(GXTexObj *front, GXTexObj *print, float sx, float sy, float dz, float yaw, float w, float h,
                float depth, u32 spine, u32 blank, float light)
@@ -406,30 +424,27 @@ void scene_box(GXTexObj *front, GXTexObj *print, float sx, float sy, float dz, f
     place(sx, sy, dz, yaw);
     float x = w / 2, y = h / 2, z = depth / 2;
     u32 side = shade(spine, .78f * light), edge = shade(spine, .9f * light);
-    if (print) {
-        /* The printed spine, readable from both sides of the shelf. */
-        u32 c = shade(0xffffffff, .92f * light);
-        GX_LoadTexObj(print, GX_TEXMAP0);
-        for (int k = -1; k <= 1; k += 2) {
-            GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
-            v3(k * x, y, k * z, c, 0, 0);
-            v3(k * x, y, -k * z, c, 1, 0);
-            v3(k * x, -y, -k * z, c, 1, 1);
-            v3(k * x, -y, k * z, c, 0, 1);
-            GX_End();
-        }
-        float k = yaw > 0 ? -1 : 1, low = h * .22f; /* the side in view, mirrored on the floor */
-        GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
-        v3(k * x, -y - 3, k * z, (c & 0xffffff00) | 0x58, 0, 1);
-        v3(k * x, -y - 3, -k * z, (c & 0xffffff00) | 0x58, 1, 1);
-        v3(k * x, -y - 3 - low, -k * z, c & 0xffffff00, 1, .78f);
-        v3(k * x, -y - 3 - low, k * z, c & 0xffffff00, 0, .78f);
-        GX_End();
-        GX_LoadTexObj(&font, GX_TEXMAP0);
-    } else {
-        face(-x, y, z, -x, y, -z, -x, -y, -z, -x, -y, z, side);  /* left */
-        face(x, y, -z, x, y, z, x, -y, z, x, -y, -z, side);      /* right */
-    }
+    /* Left: the printed spine. */
+    u32 sc = print ? shade(0xffffffff, .92f * light) : side;
+    float s2 = print ? 0 : .02f, s3 = print ? 1 : .02f, r = h * .22f;
+    if (print) GX_LoadTexObj(print, GX_TEXMAP0);
+    GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+    v3(-x, y, -z, sc, s2, s2);
+    v3(-x, y, z, sc, s3, s2);
+    v3(-x, -y, z, sc, s3, s3);
+    v3(-x, -y, -z, sc, s2, s3);
+    GX_End();
+    if (yaw > 0) mirror(-x, -y - 3, -z, z, r, sc, s2, s3, print ? .78f : .02f);
+    if (print) GX_LoadTexObj(&font, GX_TEXMAP0);
+    /* Right: where the case opens. Two plastic halves, the gap between them and the thumb notch. */
+    u32 shell = shade(spine, .9f * light), lip = shade(spine, .97f * light);
+    u32 gap = shade(spine, .5f * light), notch = shade(spine, .74f * light);
+    side_strip(x, y, -y, -z, z, shell);
+    side_strip(x, y, -y, z * .72f, z, lip);
+    side_strip(x, y, -y, -z, -z * .72f, lip);
+    side_strip(x, h * .09f, -h * .09f, -z * .5f, z * .5f, notch);
+    side_strip(x, y, -y, -z * .07f, z * .07f, gap);
+    if (yaw < 0) mirror(x, -y - 3, z, -z, r, shell, .02f, .02f, .02f);
     face(-x, y, -z, x, y, -z, x, y, z, -x, y, z, edge);      /* top */
     face(-x, -y, z, x, -y, z, x, -y, -z, -x, -y, -z, edge);  /* bottom */
     u32 tint = shade(0xffffffff, light);
@@ -444,7 +459,6 @@ void scene_box(GXTexObj *front, GXTexObj *print, float sx, float sy, float dz, f
     v3(-x, -y, z, low, s0, s1);
     GX_End();
     /* Reflection: the lower 40% mirrored under the box, fading out. */
-    float r = h * .22f;
     if (!front) glow = (low & 0xffffff00) | 0x40, none = low & 0xffffff00;
     GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
     v3(-x, -y - 3, z, glow, s0, s1);
