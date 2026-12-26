@@ -21,15 +21,20 @@
 #pragma GCC diagnostic pop
 
 #define SLOTS 14
-#define BYTES (COVER_W * COVER_H * 2)
+#define FRONT (COVER_W * COVER_H) /* pixels; the spine follows them */
+#define TEXELS (FRONT + SPINE_W * COVER_H)
+#define BYTES (TEXELS * 2)
+/* Covers saved by 0.7.0 and older: front only. */
+#define OLD_W 160
+#define OLD_H 224
 enum { EMPTY, WANTED, LOADING, PIXELS, READY, MISSING };
 
-static u16 pixels[SLOTS][COVER_W * COVER_H] ATTRIBUTE_ALIGN(32);
+static u16 pixels[SLOTS][TEXELS] ATTRIBUTE_ALIGN(32);
 static struct {
     char id[64]; /* game ID, or "@slug" for an Open Shop Channel icon */
     volatile int state;
     unsigned last;
-    GXTexObj tex;
+    GXTexObj tex, spine;
 } slot[SLOTS];
 
 static char dir[64], root[16];
@@ -52,15 +57,63 @@ static void tile(u16 *dst, const u8 *rgba, int w, int h, int ow, int oh)
                 }
 }
 
-static bool decode(u16 *dst, const u8 *png, int len, int ow, int oh)
+/* Part of an RGBA picture (x0, pw wide, full height) to opaque RGB5A3 tiles, smoothly scaled. */
+static void tile_part(u16 *dst, const u8 *rgba, int w, int h, float x0, float pw, int ow, int oh)
 {
-    int w, h, n;
-    u8 *rgba = stbi_load_from_memory(png, len, &w, &h, &n, 4);
-    if (!rgba) return false;
-    bool ok = w >= 16 && h >= 16;
-    if (ok) tile(dst, rgba, w, h, ow, oh);
+    for (int y = 0; y < oh; y += 4)
+        for (int x = 0; x < ow; x += 4)
+            for (int dy = 0; dy < 4; dy++)
+                for (int dx = 0; dx < 4; dx++) {
+                    float fx = x0 + (x + dx + .5f) * pw / ow - .5f, fy = (y + dy + .5f) * h / oh - .5f;
+                    float lo = x0, hi = x0 + pw - 1;
+                    fx = fx < lo ? lo : fx > hi ? hi : fx;
+                    fy = fy < 0 ? 0 : fy > h - 1 ? h - 1 : fy;
+                    int ix = (int)fx, iy = (int)fy;
+                    int jx = ix + 1 < w ? ix + 1 : ix, jy = iy + 1 < h ? iy + 1 : iy;
+                    float ax = fx - ix, ay = fy - iy;
+                    const u8 *a = rgba + 4 * (iy * w + ix), *b = rgba + 4 * (iy * w + jx);
+                    const u8 *c = rgba + 4 * (jy * w + ix), *d = rgba + 4 * (jy * w + jx);
+                    int v[3];
+                    for (int k = 0; k < 3; k++)
+                        v[k] = (int)((a[k] * (1 - ax) + b[k] * ax) * (1 - ay) + (c[k] * (1 - ax) + d[k] * ax) * ay);
+                    *dst++ = 0x8000 | ((v[0] >> 3) << 10) | ((v[1] >> 3) << 5) | (v[2] >> 3);
+                }
+}
+
+/* Front and spine from a picture. A full cover is back, spine and front side by side,
+   as GameTDB lays them out: 243 + 27 + 242 of 512. A plain front lends its left edge. */
+static void box_tiles(u16 *dst, const u8 *rgba, int w, int h)
+{
+    bool full = w > h;
+    float spine = full ? w * 243.f / 512 : 0, front = full ? w * 270.f / 512 : 0;
+    tile_part(dst, rgba, w, h, front, w - front, COVER_W, COVER_H);
+    tile_part(dst + FRONT, rgba, w, h, spine, full ? front - spine : 1, SPINE_W, COVER_H);
+}
+
+static u8 *unpack(const u8 *png, int len, int *w, int *h)
+{
+    int n;
+    u8 *rgba = stbi_load_from_memory(png, len, w, h, &n, 4);
+    if (rgba && (*w < 16 || *h < 16)) { stbi_image_free(rgba); rgba = NULL; }
+    return rgba;
+}
+
+static bool decode_icon(u16 *dst, const u8 *png, int len)
+{
+    int w, h;
+    u8 *rgba = unpack(png, len, &w, &h);
+    if (rgba) tile(dst, rgba, w, h, ICON_W, ICON_H);
     stbi_image_free(rgba);
-    return ok;
+    return rgba != NULL;
+}
+
+static bool decode_box(u16 *dst, const u8 *png, int len)
+{
+    int w, h;
+    u8 *rgba = unpack(png, len, &w, &h);
+    if (rgba) box_tiles(dst, rgba, w, h);
+    stbi_image_free(rgba);
+    return rgba != NULL;
 }
 
 static bool read_file(const char *path, u8 **data, int *len)
@@ -76,6 +129,30 @@ static bool read_file(const char *path, u8 **data, int *len)
     if (!ok) { free(*data); *data = NULL; return false; }
     *len = (int)n;
     return true;
+}
+
+/* A cover kept by an older version, for when there is no network to get the full one. */
+static bool old_cover(const char *path, u16 *dst)
+{
+    u8 *data = NULL, *rgba = NULL;
+    int len = 0;
+    if (!read_file(path, &data, &len)) return false;
+    if (len == OLD_W * OLD_H * 2) rgba = malloc(OLD_W * OLD_H * 4);
+    if (rgba) {
+        const u16 *t = (const u16 *)data;
+        for (int y = 0; y < OLD_H; y += 4)
+            for (int x = 0; x < OLD_W; x += 4)
+                for (int i = 0; i < 16; i++) {
+                    u16 c = *t++;
+                    u8 *q = rgba + 4 * ((y + i / 4) * OLD_W + x + i % 4);
+                    q[0] = (c >> 10 & 31) << 3; q[1] = (c >> 5 & 31) << 3; q[2] = (c & 31) << 3; q[3] = 255;
+                }
+        box_tiles(dst, rgba, OLD_W, OLD_H);
+    }
+    bool ok = rgba != NULL;
+    free(rgba);
+    free(data);
+    return ok;
 }
 
 /* GameTDB regions to try for a game ID, the console's own language first. */
@@ -104,7 +181,8 @@ static bool load(const char *id, u16 *dst)
     char name[72];
     snprintf(name, sizeof name, "%s%s", icon ? "icon-" : "", icon ? id + 1 : id);
     /* Our own cache stores ready tiles, so reopening a page is instant. */
-    snprintf(path, sizeof path, "%s/%s.tex", dir, name);
+    const char *ext = icon ? "tex" : "box";
+    snprintf(path, sizeof path, "%s/%s.%s", dir, name, ext);
     FILE *f = fopen(path, "rb");
     if (f) {
         bool ok = (int)fread(dst, 1, bytes, f) == bytes;
@@ -118,37 +196,50 @@ static bool load(const char *id, u16 *dst)
         snprintf(url, sizeof url, "http://hbb1.oscwii.org/api/contents/%s/icon.png", id + 1);
         http_response_t res = {0};
         if (net && http_get(url, &res) == 0 && res.status == 200)
-            ok = decode(dst, (const u8 *)res.body, (int)res.body_len, ICON_W, ICON_H);
+            ok = decode_icon(dst, (const u8 *)res.body, (int)res.body_len);
         http_response_free(&res);
         goto save;
     }
-    const char *gx[] = {"images/", "images/2D/", "wiiflow/covers/"};
-    for (int i = 0; i < 3 && !ok; i++) {
-        snprintf(path, sizeof path, "%s%s%s.png", root, gx[i], id);
-        if (read_file(path, &data, &len)) {
-            ok = decode(dst, data, len, COVER_W, COVER_H);
-            free(data);
-        }
-    }
-    if (!ok) {
-        if (net < 0) net = http_init() == 0;
-        if (net) {
-            char list[16], *save = NULL;
-            snprintf(list, sizeof list, "%s", regions(id[3]));
-            for (char *r = strtok_r(list, " ", &save); r && !ok; r = strtok_r(NULL, " ", &save)) {
-                char url[128];
-                snprintf(url, sizeof url, "http://art.gametdb.com/wii/cover/%s/%s.png", r, id);
-                http_response_t res = {0};
-                if (http_get(url, &res) == 0 && res.status == 200)
-                    ok = decode(dst, (const u8 *)res.body, (int)res.body_len, COVER_W, COVER_H);
-                http_response_free(&res);
+    /* Full covers first, they have the spine; then plain fronts. Local pictures before the network. */
+    static const char *const local[2][3] = {{"images/full/", "wiiflow/boxcovers/", NULL},
+                                            {"images/", "images/2D/", "wiiflow/covers/"}};
+    static const char *const remote[2] = {"coverfull", "cover"};
+    bool keep = true;
+    for (int kind = 0; kind < 2 && !ok; kind++) {
+        for (int i = 0; i < 3 && local[kind][i] && !ok; i++) {
+            snprintf(path, sizeof path, "%s%s%s.png", root, local[kind][i], id);
+            if (read_file(path, &data, &len)) {
+                ok = decode_box(dst, data, len);
+                free(data);
             }
         }
+        if (ok) break;
+        if (net < 0) net = http_init() == 0;
+        if (!net) { keep = false; continue; }
+        char list[16], *save = NULL;
+        snprintf(list, sizeof list, "%s", regions(id[3]));
+        for (char *r = strtok_r(list, " ", &save); r && !ok; r = strtok_r(NULL, " ", &save)) {
+            char url[128];
+            snprintf(url, sizeof url, "http://art.gametdb.com/wii/%s/%s/%s.png", remote[kind], r, id);
+            http_response_t res = {0};
+            int rc = http_get(url, &res);
+            if (rc == 0 && res.status == 200)
+                ok = decode_box(dst, (const u8 *)res.body, (int)res.body_len);
+            else if (rc != 0) keep = false; /* no answer: a better cover may exist, look again next time */
+            http_response_free(&res);
+        }
+        if (ok && kind == 0) keep = true;
     }
+    if (!ok) {
+        snprintf(path, sizeof path, "%s/%s.tex", dir, name);
+        ok = old_cover(path, dst);
+        keep = false;
+    }
+    if (!keep) return ok;
 save:
     if (ok) {
         mkdir(dir, 0777);
-        snprintf(path, sizeof path, "%s/%s.tex", dir, name);
+        snprintf(path, sizeof path, "%s/%s.%s", dir, name, ext);
         if ((f = fopen(path, "wb"))) {
             fwrite(dst, 1, bytes, f);
             fclose(f);
@@ -200,6 +291,7 @@ static GXTexObj *lookup(const char *id, int w, int h)
     slot[pick].last = ticks + 1;
     if (slot[pick].state == PIXELS) {
         texture(&slot[pick].tex, pixels[pick], w, h, GX_TF_RGB5A3);
+        if (*id != '@') texture(&slot[pick].spine, pixels[pick] + FRONT, SPINE_W, COVER_H, GX_TF_RGB5A3);
         slot[pick].state = READY;
     }
     return slot[pick].state == READY ? &slot[pick].tex : NULL;
@@ -209,6 +301,14 @@ GXTexObj *box_cover(const char *id)
 {
     if (!id || strlen(id) != 6 || worker == LWP_THREAD_NULL) return NULL;
     return lookup(id, COVER_W, COVER_H);
+}
+
+GXTexObj *box_spine(const char *id)
+{
+    if (!box_cover(id)) return NULL;
+    for (int i = 0; i < SLOTS; i++)
+        if (!strcmp(slot[i].id, id)) return &slot[i].spine;
+    return NULL;
 }
 
 GXTexObj *app_icon(const char *slug)

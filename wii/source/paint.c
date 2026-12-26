@@ -400,14 +400,36 @@ static u32 shade(u32 c, float k)
 }
 
 /* A game box centred at (sx, sy), turned by yaw degrees, with its floor reflection. */
-void scene_box(GXTexObj *front, float sx, float sy, float dz, float yaw, float w, float h,
+void scene_box(GXTexObj *front, GXTexObj *print, float sx, float sy, float dz, float yaw, float w, float h,
                float depth, u32 spine, u32 blank, float light)
 {
     place(sx, sy, dz, yaw);
     float x = w / 2, y = h / 2, z = depth / 2;
     u32 side = shade(spine, .78f * light), edge = shade(spine, .9f * light);
-    face(-x, y, z, -x, y, -z, -x, -y, -z, -x, -y, z, side);  /* left */
-    face(x, y, -z, x, y, z, x, -y, z, x, -y, -z, side);      /* right */
+    if (print) {
+        /* The printed spine, readable from both sides of the shelf. */
+        u32 c = shade(0xffffffff, .92f * light);
+        GX_LoadTexObj(print, GX_TEXMAP0);
+        for (int k = -1; k <= 1; k += 2) {
+            GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+            v3(k * x, y, k * z, c, 0, 0);
+            v3(k * x, y, -k * z, c, 1, 0);
+            v3(k * x, -y, -k * z, c, 1, 1);
+            v3(k * x, -y, k * z, c, 0, 1);
+            GX_End();
+        }
+        float k = yaw > 0 ? -1 : 1, low = h * .22f; /* the side in view, mirrored on the floor */
+        GX_Begin(GX_QUADS, GX_VTXFMT1, 4);
+        v3(k * x, -y - 3, k * z, (c & 0xffffff00) | 0x58, 0, 1);
+        v3(k * x, -y - 3, -k * z, (c & 0xffffff00) | 0x58, 1, 1);
+        v3(k * x, -y - 3 - low, -k * z, c & 0xffffff00, 1, .78f);
+        v3(k * x, -y - 3 - low, k * z, c & 0xffffff00, 0, .78f);
+        GX_End();
+        GX_LoadTexObj(&font, GX_TEXMAP0);
+    } else {
+        face(-x, y, z, -x, y, -z, -x, -y, -z, -x, -y, z, side);  /* left */
+        face(x, y, -z, x, y, z, x, -y, z, x, -y, -z, side);      /* right */
+    }
     face(-x, y, -z, x, y, -z, x, y, z, -x, y, z, edge);      /* top */
     face(-x, -y, z, x, -y, z, x, -y, -z, -x, -y, -z, edge);  /* bottom */
     u32 tint = shade(0xffffffff, light);

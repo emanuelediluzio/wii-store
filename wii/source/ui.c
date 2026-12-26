@@ -841,7 +841,7 @@ static void flow_place(float f, float *x, float *z, float *yaw)
     if (a < 1) {
         *x = 320 + f * 160;
         *z = 80 - 120 * a;
-        *yaw = -f * 68;
+        *yaw = -f * 68 + (1 - a) * 20; /* the middle box shows its spine too */
     } else {
         *x = 320 + k * (160 + (a - 1) * 56);
         *z = -40;
@@ -917,7 +917,7 @@ int ui_installed_list(const ws_installed_t *items, int count, int sel, const ws_
                 float out = fabsf(f) < .5f ? 38 + 6 * sinf(t * .05f) : 22;
                 scene_disc(x, 214, z - 4, yaw, out, t * 3, w * .44f);
             }
-            scene_box(it->id[0] ? box_cover(it->id) : NULL, x, 214, z, yaw, w, h, gc ? 14 : 20,
+            scene_box(it->id[0] ? box_cover(it->id) : NULL, it->id[0] ? box_spine(it->id) : NULL, x, 214, z, yaw, w, h, gc ? 14 : 20,
                       gc ? 0x2b2d33ff : app ? 0x9fb6cbff : 0xf4f6f8ff,
                       app ? 0xdbe9f5ff : gc ? 0x6b5fb0ff : 0x3a8fdcff, light);
         }
