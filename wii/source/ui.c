@@ -1257,10 +1257,10 @@ int ui_installed_detail(const ws_installed_t *item, bool desktop)
         if (selected == 1) {
             /* USB Loader GX changes the server inside the game as it starts: the Wii's own
                network settings stay as they are. Only "Console DNS" relies on them. */
-            const char *servers[] = {"Wiimmfi", "AltWFC", "Console DNS (no SSL)", "Off", "Same as USB Loader GX", "Back"};
+            const char *servers[] = {"Wiimmfi", "AltWFC", "Console DNS (no SSL)", "Off", "Same as USB Loader GX"};
             const int mode[] = {2, 3, 1, 0, -1};
-            int k = menu("Online server for this game", NULL, servers, 6, 0, false);
-            if (k < 0 || k > 4) return 0;
+            int k = menu("Online server for this game", NULL, servers, 5, 0, false);
+            if (k < 0) return 0;
             if (!gx_set_server(item->id, mode[k])) {
                 ui_message("Could not save GX settings.\nCheck your GX installation and SD/USB.");
                 ui_wait_button();
